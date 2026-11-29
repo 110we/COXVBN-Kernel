@@ -121,6 +121,13 @@ int vm_page_lookup(const struct vm_page_table *table, uint64_t va,
 
 #define DESC_TABLE_ADDR_MASK 0x0000fffffffff000ULL
 #define VM_L1_SPAN (512ULL * VM_L2_SPAN)
+#define VM_VA_LIMIT (1ULL << 38)
+
+static int address_space_base_valid(uint64_t virtual_base)
+{
+    return (virtual_base & (VM_L2_SPAN - 1ULL)) == 0ULL &&
+           virtual_base <= VM_VA_LIMIT - VM_L2_SPAN;
+}
 
 static int table_pointer_valid(const void *pointer)
 {
@@ -133,8 +140,7 @@ int vm_address_space_init(struct vm_address_space *space,
                           uint64_t virtual_base)
 {
     uint32_t i;
-    if (space == 0 || (virtual_base & (VM_L2_SPAN - 1ULL)) != 0ULL ||
-        virtual_base >= (1ULL << 38) ||
+    if (space == 0 || !address_space_base_valid(virtual_base) ||
         !table_pointer_valid(space->l1) ||
         !table_pointer_valid(space->l2))
         return -1;
@@ -157,7 +163,8 @@ static int address_space_indices(const struct vm_address_space *space,
                                  uint64_t va, uint32_t *l2_index)
 {
     if (space == 0 || l2_index == 0 || (va & (VM_PAGE_SIZE - 1ULL)) != 0ULL ||
-        va < space->virtual_base ||
+        !address_space_base_valid(space->virtual_base) ||
+        va >= VM_VA_LIMIT || va < space->virtual_base ||
         va - space->virtual_base >= VM_L2_SPAN)
         return -1;
     *l2_index = (uint32_t)((va >> 21) & 0x1ffULL);
@@ -273,9 +280,7 @@ int vm_address_space_validate(const struct vm_address_space *space)
 {
     uint32_t i, j;
     uint32_t root_index;
-    if (space == 0 ||
-        (space->virtual_base & (VM_L2_SPAN - 1ULL)) != 0ULL ||
-        space->virtual_base >= (1ULL << 38) ||
+    if (space == 0 || !address_space_base_valid(space->virtual_base) ||
         !table_pointer_valid(space->l1) ||
         !table_pointer_valid(space->l2))
         return -1;

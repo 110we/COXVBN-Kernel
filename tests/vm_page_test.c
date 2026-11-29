@@ -131,6 +131,28 @@ int main(void)
         assert(vm_address_space_map_range(&range_space, UINT64_MAX - 0xfffULL,
                    0x66000000ULL, 2ULL * VM_PAGE_SIZE,
                    VM_MAP_READ) == -1);
+
+        /* A 39-bit TTBR0 address space must not cross its 256-GiB limit. */
+        {
+            const uint64_t va_limit = 1ULL << 38;
+            const uint64_t last_window = va_limit - VM_L2_SPAN;
+            assert(vm_address_space_init(&range_space, last_window) == 0);
+            assert(vm_address_space_validate(&range_space) == 0);
+            assert(vm_address_space_map(&range_space,
+                       va_limit - VM_PAGE_SIZE, 0x67000000ULL,
+                       VM_MAP_READ) == 0);
+            assert(vm_address_space_lookup(&range_space,
+                       va_limit - VM_PAGE_SIZE, &mapping) == 0);
+            assert(mapping.physical_address == 0x67000000ULL);
+            assert(vm_address_space_map(&range_space, va_limit,
+                       0x67001000ULL, VM_MAP_READ) == -1);
+            assert(vm_address_space_map_range(&range_space,
+                       va_limit - VM_PAGE_SIZE, 0x68000000ULL,
+                       2ULL * VM_PAGE_SIZE, VM_MAP_READ) == -1);
+            assert(vm_address_space_validate(&range_space) == 0);
+            assert(vm_address_space_init(&range_space, va_limit) == -1);
+            assert(vm_address_space_validate(&range_space) == 0);
+        }
     }
 
     puts("vm page table tests: ok");
