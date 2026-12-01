@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: 三个内核构建 + 启动检查
+    name: 两个维护内核构建 + 历史参考检查
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -19,28 +19,25 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs
 
-      - name: 构建全部
-        run: make
+      - name: 构建两个维护中的内核
+        run: make all
 
-      - name: bare 全量自检
+      - name: 编译历史 COXVBN bring-up 参考源码（不计为第三个内核）
+        run: make coxvbn-reference
+
+      - name: COXVBN 主内核全量自检
         run: make test
 
-      - name: COXVBN 启动检查
-        run: |
-          set -o pipefail
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/coxvbn.log \
-            -kernel kernels/coxvbn/build/coxvbn.bin || true
-          cat /tmp/coxvbn.log
-          grep -q "PHYSICAL ALLOCATOR SELFTEST PASS" /tmp/coxvbn.log
-          grep -q "MMU ENABLED" /tmp/coxvbn.log
-          grep -q "ARM GENERIC TIMER READY" /tmp/coxvbn.log
-
       - name: OpenKernel 启动检查
+        run: make test-openkernel
+
+      - name: 历史 COXVBN bring-up 参考冒烟
         run: |
           set -o pipefail
           timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/openkernel.log \
-            -kernel kernels/openkernel/build/openkernel.elf || true
-          cat /tmp/openkernel.log
-          grep -q "OpenKernel: independent AArch64 kernel entry reached." /tmp/openkernel.log
+            -display none -monitor none -serial file:/tmp/coxvbn-reference.log \
+            -kernel kernels/coxvbn/build/coxvbn.elf || true
+          cat /tmp/coxvbn-reference.log
+          grep -q "PHYSICAL ALLOCATOR SELFTEST PASS" /tmp/coxvbn-reference.log
+          grep -q "MMU ENABLED" /tmp/coxvbn-reference.log
+          grep -q "ARM GENERIC TIMER READY" /tmp/coxvbn-reference.log
