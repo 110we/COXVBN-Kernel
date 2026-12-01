@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0",
+  "registry_status": "foundation_unverified",
+  "integration_branch": "integration/cross-repo-foundation",
+  "principle": "以底为基，以零为素；仓库之交，各所补缺。",
+  "components": [
+    {
+      "component_id": "android-crawler",
+      "repository": "110we/110",
+      "default_branch": "master",
+      "visibility": "public",
+      "role": "独立 Android 爬虫工具",
+      "status": "unverified",
+      "integration": "授权 API / 文件交换"
+    },
+    {
+      "component_id": "termux-utilities",
+      "repository": "110we/Termux-",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "Termux shell 与运维工具",
+      "status": "unverified",
+      "integration": "受控 CLI"
+    },
+    {
+      "component_id": "kalidroid-legacy",
+      "repository": "110we/al",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "KaliDroid 历史源码与比较基线",
+      "status": "unverified",
+      "integration": "与 kalidroid-ops 逐文件审计后迁移"
+    },
+    {
+      "component_id": "kalidroid-ops",
+      "repository": "110we/-",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "KaliDroid Ops 候选主线",
+      "status": "unverified",
+      "integration": "HTTP / WebSocket / CLI"
+    },
+    {
+      "component_id": "credential-vault",
+      "repository": "110we/zxc",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "凭据管理边界",
+      "status": "unverified",
+      "integration": "仅引用 secret ID，不复制秘密值"
+    },
+    {
+      "component_id": "cloud-storage",
+      "repository": "110we/Cloud-Storage",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "资产存储与备份",
+      "status": "unverified",
+      "integration": "带来源与 SHA-256 的受控资产导入导出"
+    },
+    {
+      "component_id": "coxvbn-kernel",
+      "repository": "110we/corecome-out",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "COXVBN 主内核源码",
+      "status": "unverified",
+      "integration": "版本化内核 ABI / 系统调用 / 驱动契约"
+    },
+    {
+      "component_id": "system-integration",
+      "repository": "110we/COXVBN-system",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "110we 总系统集成入口",
+      "status": "partial",
+      "integration": "组件注册、接口契约、集成验证"
+    },
+    {
+      "component_id": "kernel-history-and-layout",
+      "repository": "110we/corecome-systems",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "内核相关组织与历史资料；RedLab 为库，OpenKernel 为独立内核",
+      "status": "unverified",
+      "integration": "与 corecome-out 进行来源与内容差异审计"
+    },
+    {
+      "component_id": "prism-one",
+      "repository": "110we/opiu",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "PRISM ONE 后端及相关工作流",
+      "status": "unverified",
+      "integration": "版本化 HTTP API / 身份权限契约"
+    },
+    {
+      "component_id": "apk-archive",
+      "repository": "110we/Apk",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "历代 APK 安装包存档",
+      "status": "unverified",
+      "integration": "版本元数据 / 签名指纹 / SHA-256"
+    },
+    {
+      "component_id": "repository-archive",
+      "repository": "110we/repository-archive",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "仓库来源、分支、提交与整合审计",
+      "status": "partial",
+      "integration": "来源清单 / commit provenance / 校验记录"
+    }
+  ],
+  "rules": [
+    "原始仓库和原始分支保持不变；跨仓库工作在独立分支和 PR 中进行。",
+    "复制文件不等于集成；每项能力必须有接口契约和测试证据。",
+    "zxc 中的秘密值不得复制到任何其他仓库。",
+    "Apk 仅存放安装包与公开元数据，不存放签名私钥。",
+    "COXVBN 与历史名称 bare-kernel 是同一主内核；OpenKernel 独立；RedLab 是库。",
+    "所有未运行或未通过验证的能力保持 unverified / planned。"
+  ]
+}
