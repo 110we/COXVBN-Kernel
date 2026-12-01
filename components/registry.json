@@ -207,6 +207,18 @@
               "OpenKernel boot check passed",
               "Historical coxvbn-reference QEMU smoke failed with DTB pointer 0; made non-blocking"
             ]
+          },
+          {
+            "kind": "two-kernel-integration-ci",
+            "url": "https://github.com/110we/corecome-systems/actions/runs/46573686681",
+            "commit": "b9b7a37d7cf320b3b5cd073ade71d0e1fbe8be28",
+            "result": "passed",
+            "details": [
+              "COXVBN main build and full self-test passed",
+              "OpenKernel build and QEMU boot check passed",
+              "Historical coxvbn-reference compiled",
+              "Historical reference QEMU smoke remains non-blocking and unverified"
+            ]
           }
         ],
         "limitations": [
