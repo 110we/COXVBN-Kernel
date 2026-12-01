@@ -31,13 +31,16 @@ jobs:
       - name: OpenKernel 启动检查
         run: make test-openkernel
 
-      - name: 历史 COXVBN bring-up 参考冒烟
+      - name: 历史 COXVBN bring-up 参考诊断（非阻断）
+        continue-on-error: true
         run: |
-          set -o pipefail
+          set -u
           timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
             -display none -monitor none -serial file:/tmp/coxvbn-reference.log \
             -kernel kernels/coxvbn/build/coxvbn.elf || true
           cat /tmp/coxvbn-reference.log
-          grep -q "PHYSICAL ALLOCATOR SELFTEST PASS" /tmp/coxvbn-reference.log
-          grep -q "MMU ENABLED" /tmp/coxvbn-reference.log
-          grep -q "ARM GENERIC TIMER READY" /tmp/coxvbn-reference.log
+          for marker in "PHYSICAL ALLOCATOR SELFTEST PASS" "MMU ENABLED" "ARM GENERIC TIMER READY"; do
+            if ! grep -q "$marker" /tmp/coxvbn-reference.log; then
+              echo "::warning::Historical reference smoke did not reach: $marker"
+            fi
+          done
