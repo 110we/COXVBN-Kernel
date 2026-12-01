@@ -62,3 +62,7 @@ Kernel classification is user-confirmed: **COXVBN** (historically named `bare-ke
 ## Current status
 
 **Integration foundation only.** This README records the intended role and rules. No source code has yet been imported into this repository by this change, and no complete-system build or end-to-end test is claimed.
+
+## 跨仓库协作
+
+本仓库的协作职责、接口边界与集成状态见 [INTEGRATION.md](INTEGRATION.md)。跨仓库改动在独立集成分支和 PR 中进行；原始仓库历史保持不变。
