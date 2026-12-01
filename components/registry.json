@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "registry_status": "foundation_unverified",
+  "registry_status": "foundation_partial",
   "integration_branch": "integration/cross-repo-foundation",
   "principle": "以底为基，以零为素；仓库之交，各所补缺。",
   "components": [
@@ -120,5 +120,6 @@
     "Apk 仅存放安装包与公开元数据，不存放签名私钥。",
     "COXVBN 与历史名称 bare-kernel 是同一主内核；OpenKernel 独立；RedLab 是库。",
     "所有未运行或未通过验证的能力保持 unverified / planned。"
-  ]
+  ],
+  "note": "Foundation documents and JSON contracts are in place; selected component CI evidence is recorded below. Cross-repository runtime adapters and end-to-end interoperation are not yet implemented."
 }
