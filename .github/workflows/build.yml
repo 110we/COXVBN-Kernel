@@ -2,45 +2,25 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/dual-kernel-contract]
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    name: 三个内核构建 + 启动检查
+    name: 双内核契约构建与自检 (COXVBN + OpenKernel)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装交叉编译器与 QEMU
+      - name: 安装交叉工具链与 QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs jq
 
-      - name: 构建全部
-        run: make
+      - name: 双内核构建、ELF 校验与 QEMU 启动契约验证
+        run: make verify-dual-kernel
 
-      - name: bare 全量自检
-        run: make test
-
-      - name: COXVBN 启动检查
-        run: |
-          set -o pipefail
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/coxvbn.log \
-            -kernel kernels/coxvbn/build/coxvbn.bin || true
-          cat /tmp/coxvbn.log
-          grep -q "PHYSICAL ALLOCATOR SELFTEST PASS" /tmp/coxvbn.log
-          grep -q "MMU ENABLED" /tmp/coxvbn.log
-          grep -q "ARM GENERIC TIMER READY" /tmp/coxvbn.log
-
-      - name: OpenKernel 启动检查
-        run: |
-          set -o pipefail
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/openkernel.log \
-            -kernel kernels/openkernel/build/openkernel.elf || true
-          cat /tmp/openkernel.log
-          grep -q "OpenKernel: independent AArch64 kernel entry reached." /tmp/openkernel.log
+      - name: 编译历史 COXVBN bring-up 参考源码（不计为第三个内核）
+        run: make coxvbn-reference

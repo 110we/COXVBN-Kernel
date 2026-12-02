@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "boot_abi_version": 1,
+  "abi_header": "contracts/kernel_boot_abi.h",
+  "platform": {
+    "arch": "aarch64",
+    "elf_machine": "AArch64",
+    "machine": "virt,gic-version=2",
+    "cpu": "cortex-a53",
+    "uart_mmio": "0x09000000"
+  },
+  "kernels": [
+    {
+      "id": "coxvbn",
+      "role": "primary",
+      "aliases": ["bare", "bare-kernel"],
+      "source_dir": "kernels/bare/kernel",
+      "make_target": "bare",
+      "test_target": "test",
+      "elf_artifact": "kernels/bare/kernel/build/kernel.elf",
+      "boot_artifact": "kernels/bare/kernel/build/kernel.bin"
+    },
+    {
+      "id": "openkernel",
+      "role": "independent",
+      "aliases": [],
+      "source_dir": "kernels/openkernel",
+      "make_target": "openkernel",
+      "test_target": "test-openkernel",
+      "elf_artifact": "kernels/openkernel/build/openkernel.elf",
+      "boot_artifact": "kernels/openkernel/build/openkernel.elf",
+      "required_serial_markers": [
+        "OpenKernel: independent AArch64 kernel entry reached.",
+        "[KERNEL-CONTRACT v1] name=openkernel arch=aarch64 platform=qemu-virt"
+      ]
+    }
+  ],
+  "historical_references": [
+    {
+      "path": "kernels/coxvbn",
+      "make_target": "coxvbn-reference",
+      "note": "Historical COXVBN early bring-up reference; not counted as a third maintained kernel."
+    }
+  ]
+}

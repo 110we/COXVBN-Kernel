@@ -1,34 +1,53 @@
-# 三套 AArch64 教学系统的统一入口。
-# 每个内核各自可独立构建：make <name>；跑 QEMU：make run-<name>。
+# 两个维护中的 AArch64 内核统一入口。
+# bare 是 COXVBN 主内核；openkernel 是独立 OpenKernel。
+# kernels/coxvbn 是历史早期 bring-up 参考源码，不计为第三个维护内核。
 CROSS ?= aarch64-linux-gnu-
 QEMU  ?= qemu-system-aarch64
 QEMUFLAGS := -M virt,gic-version=2 -cpu cortex-a53 -display none -monitor none
 
-.PHONY: all bare coxvbn openkernel clean test run-bare run-coxvbn run-openkernel
+.PHONY: all bare openkernel coxvbn-reference coxvbn clean test test-openkernel \
+        verify-dual-kernel run-bare run-openkernel run-coxvbn-reference run-coxvbn
 
-all: bare coxvbn openkernel
+# 默认构建只覆盖两个维护中的内核。
+all: bare openkernel
 
 bare:
-	$(MAKE) -C kernels/bare/kernel
-
-coxvbn:
-	$(MAKE) -C kernels/coxvbn
+	$(MAKE) -C kernels/bare/kernel CROSS=$(CROSS)
 
 openkernel:
-	$(MAKE) -C kernels/openkernel
+	$(MAKE) -C kernels/openkernel CROSS_COMPILE=$(CROSS)
 
-# bare 有完整的 M0–M4 断言（需要 qemu + 可选 e2fsprogs）
+# 历史 COXVBN bring-up 参考代码：保留独立构建入口，供模块比较与移植审查。
+coxvbn-reference:
+	$(MAKE) -C kernels/coxvbn CROSS=$(CROSS)
+
+# 兼容旧脚本；新文档统一使用 coxvbn-reference。
+coxvbn: coxvbn-reference
+
 test: bare
-	$(MAKE) -C kernels/bare/kernel test
+	$(MAKE) -C kernels/bare/kernel CROSS=$(CROSS) QEMU=$(QEMU) test
+
+test-openkernel: openkernel
+	@OK_LOG=$$(mktemp); \
+	timeout 15 $(QEMU) $(QEMUFLAGS) -serial file:$$OK_LOG -kernel kernels/openkernel/build/openkernel.elf || true; \
+	cat $$OK_LOG; \
+	grep -Fq "OpenKernel: independent AArch64 kernel entry reached." $$OK_LOG; \
+	grep -Fq "[KERNEL-CONTRACT v1] name=openkernel arch=aarch64 platform=qemu-virt" $$OK_LOG; \
+	rm -f $$OK_LOG
+
+verify-dual-kernel:
+	bash scripts/verify_dual_kernel.sh
 
 run-bare: bare
 	$(QEMU) $(QEMUFLAGS) -serial stdio -kernel kernels/bare/kernel/build/kernel.bin
 
-run-coxvbn: coxvbn
-	$(QEMU) $(QEMUFLAGS) -serial stdio -kernel kernels/coxvbn/build/coxvbn.bin
-
 run-openkernel: openkernel
 	$(QEMU) $(QEMUFLAGS) -serial stdio -kernel kernels/openkernel/build/openkernel.elf
+
+run-coxvbn-reference: coxvbn-reference
+	$(QEMU) $(QEMUFLAGS) -serial stdio -kernel kernels/coxvbn/build/coxvbn.elf
+
+run-coxvbn: run-coxvbn-reference
 
 clean:
 	$(MAKE) -C kernels/bare/kernel clean
