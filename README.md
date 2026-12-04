@@ -24,3 +24,13 @@
 ## 维护原则
 
 以实际源码、分支和可复现的构建/测试结果判断项目状态。未运行或未通过验证的项目，不标记为已完成。
+
+## 使用方法
+
+依赖：bash、python3（部分自检还需要 java）。
+```bash
+make build      # 构建
+make kernel     # 编裸机内核
+make test       # 全部自检
+make test-security   # 单项：安全 / 网络 / 兼容
+```
