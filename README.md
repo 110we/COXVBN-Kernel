@@ -62,3 +62,11 @@ Kernel classification is user-confirmed: **COXVBN** (historically named `bare-ke
 ## Current status
 
 **Integration foundation only.** This README records the intended role and rules. No source code has yet been imported into this repository by this change, and no complete-system build or end-to-end test is claimed.
+
+## 使用方法
+
+文档仓库，无代码可运行。建议阅读顺序：
+1. 本仓库 README 的架构总览与整合目标
+2. 主内核源码：COXVBN-Kernel
+3. 多内核集合与 bring-up：AArch64-Kernels
+4. 归档清单：repository-archive
