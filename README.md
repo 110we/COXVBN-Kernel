@@ -23,3 +23,14 @@
 本仓库与 `110we/COXVBN-Kernel` 存在相关代码和历史资料。是否整合、迁移或归档，应以完整分支、提交历史和文件级比较为依据；不得仅凭 README 或目录名称推断代码已经合并。
 
 公开介绍只保留项目名称与总体定位，不在此页面展开内部实现细节。构建和测试状态以实际运行记录为准。
+
+## 使用方法
+
+依赖：aarch64-linux-gnu- 交叉工具链、qemu-system-aarch64。
+```bash
+make               # 编译三套内核
+make run-coxvbn    # QEMU 启动 COXVBN 主内核
+make run-openkernel
+make run-bare
+make test          # bare 的 M0–M4 断言自检
+```
