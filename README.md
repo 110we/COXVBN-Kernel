@@ -25,15 +25,15 @@ The following repositories are source projects or supporting assets. Their code 
 
 | Source repository | Role |
 |---|---|
-| `corecome-out` | COXVBN kernel source and development history |
-| `corecome-systems` | Kernel-family organization and supporting system source |
-| `-` | KaliDroid Ops integration candidate |
-| `al` | KaliDroid historical source and comparison baseline |
-| `opiu` | PRISM ONE management application and services |
-| `Cloud-Storage` | Storage and backup capabilities |
-| `Termux-` | Terminal utilities and reusable tooling |
-| `110` | Android crawler utility |
-| `Apk` | Historical APK archive and release artifacts |
+| `COXVBN-Kernel` | COXVBN kernel source and development history |
+| `AArch64-Kernels` | Kernel-family organization and supporting system source |
+| `KaliDroid-Ops` | KaliDroid Ops integration candidate |
+| `KaliDroid-Ops-sandbox` | KaliDroid historical source and comparison baseline |
+| `PRISM-ONE` | PRISM ONE management application and services |
+| `Workspace-Backup` | Storage and backup capabilities |
+| `Termux-Commandline-Config` | Terminal utilities and reusable tooling |
+| `CrawlerApp` | Android crawler utility |
+| `APK-Archive` | Historical APK archive and release artifacts |
 | `zxc` | Private credential-management repository; never import plaintext secrets |
 | `repository-archive` | Inventory, provenance, audits, and integration plans |
 
