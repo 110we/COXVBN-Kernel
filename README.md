@@ -61,11 +61,13 @@ Kernel classification is user-confirmed: **COXVBN** (historically named `bare-ke
 
 ## Current status
 
-**COXVBN-OS 1.0 完整系统原型已落地于 `COXVBN-Kernel`：**
-- **内核层**：AArch64 裸机大内核（MMU、COW、fork/exec/clone、pipe、signal、ELF、virtio-blk、ext2、VFS，QEMU P0/M4 全绿）。
-- **系统层**：`system/rootfs/` 标准 ext2 根文件系统骨架 + 增强版 EL0 交互式 Shell（`ls`/`cat`/`uname`/`info`/`help`/`exit`）。
-- **图形化桌面**：`desktop/` 零依赖桌面环境（Terminal、Files、Task & Kernel Center、Settings，`make desktop` 一键启动）。
-- **内置运行环境**：`env/`（Ubuntu 24.04 + QEMU 8.2.2 + GCC 13.3 Dockerfile、`setup-env.sh`、`run-os.sh`）与一键完整系统打包（`make os-bundle`）。
+**COXVBN-OS `v1.0.0` 已在 `COXVBN-Kernel` 正式发布（[Release v1.0.0](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.0)）：**
+- **内核层（已验证）**：AArch64 裸机大内核（4K MMU、COW、fork/exec/ELF64/clone、pipe、signal+sigreturn、M5 FDT 驱动注册表、virtio-blk、ext2 只读挂载 `/mnt`、VFS，完成内存生命周期/边界审计修复，QEMU P0/M4/M5 全绿）。
+- **系统层（已验证）**：`system/rootfs/` 标准 ext2 根文件系统骨架 + 增强版 EL0 交互式 Shell（`ls`/`cat`/`uname`/`info`/`help`/`exit`）。
+- **横竖屏图形桌面（`:8080`，已验证）**：`desktop/` 零依赖 Web 桌面（Terminal、Files、Task & Kernel Center、Settings，支持自动 / 横屏 / 竖屏三档切换）。
+- **多平台应用管理中心（`:8081`，已验证/桥接）**：`desktop/app_manager.py`，支持 Linux 原生应用、Windows 电脑应用（`.exe`/`.msi` via Wine/Box64 兼容层探测桥接）、Android 安卓应用（`.apk` 结构与 ABI 校验 + Waydroid/ADB/Shizuku 桥接）及 COXVBN 内置组件。
+- **Toolbridge 安全与运维工具箱（`:8082`，已验证）**：`toolbridge/`，收录 6 大类 29 款开源网络探测、Web 评估、抓包、密码审计、二进制调试与系统排障工具，白名单安装、强制授权确认与审计日志。
+- **运行与自动化发布（已验证）**：`env/`（Ubuntu 24.04 + QEMU 8.2.2 + GCC 13.3 Dockerfile，暴露 `8080/8081/8082`）、三端口统一入口 `scripts/start-services.py` 与自动化发行工作流 `.github/workflows/release.yml`（含 `SHA256SUMS.txt`）。
 
 ## 使用方法
 
