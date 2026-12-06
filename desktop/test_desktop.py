@@ -6,7 +6,8 @@ import unittest
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
-from desktop.server import DesktopHandler
+from desktop.port_utils import bind_http_server
+from desktop.server import DesktopHandler, make_desktop_handler
 
 
 class DesktopServerTests(unittest.TestCase):
@@ -53,6 +54,41 @@ class DesktopServerTests(unittest.TestCase):
         with urlopen(req) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             self.assertIn("COXVBN-OS 1.0", data["output"])
+
+    def test_port_fallback_and_custom_service_ports(self) -> None:
+        # Hold a port (simulating nginx occupying 8080) and verify auto-fallback.
+        blocker, busy_port, fell_back = bind_http_server("127.0.0.1", 0, DesktopHandler)
+        self.assertFalse(fell_back)
+        try:
+            cfg = {
+                "host": "127.0.0.1",
+                "desktop_port": 8097,
+                "apps_port": 8181,
+                "toolkit_port": 8182,
+            }
+            srv, actual_port, fell_back2 = bind_http_server(
+                "127.0.0.1",
+                busy_port,
+                make_desktop_handler(cfg),
+                auto_fallback=True,
+            )
+            cfg["desktop_port"] = actual_port
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                self.assertTrue(fell_back2)
+                self.assertNotEqual(actual_port, busy_port)
+                with urlopen(f"http://127.0.0.1:{actual_port}/api/services") as resp:
+                    svcs = json.loads(resp.read().decode("utf-8"))["services"]
+                    by_id = {s["id"]: s["port"] for s in svcs}
+                    self.assertEqual(by_id["desktop"], actual_port)
+                    self.assertEqual(by_id["app_manager"], 8181)
+                    self.assertEqual(by_id["toolkit"], 8182)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+        finally:
+            blocker.server_close()
 
 
 if __name__ == "__main__":

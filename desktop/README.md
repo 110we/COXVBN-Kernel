@@ -9,8 +9,8 @@
 ## 启动与测试
 
 ```bash
-make desktop        # 启动桌面 (:8080)
-make app-manager    # 启动多平台应用管理 (:8081)
-make services       # 同时启动 8080 / 8081 / 8082 三端口
+make desktop        # 启动桌面 (默认 :8080，若被占用自动顺延空闲端口)
+make app-manager    # 启动多平台应用管理 (默认 :8081)
+make services       # 同时启动三端口并自动同步互跳链接（支持 DESKTOP_PORT=8097 APPS_PORT=8181 TOOLKIT_PORT=8182）
 make desktop-test   # 运行桌面、应用管理与工具箱单元测试
 ```

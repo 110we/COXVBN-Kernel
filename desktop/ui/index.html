@@ -166,8 +166,8 @@
     <button data-win="win-files" onclick="openWin('win-files')">Files</button>
     <button data-win="win-tasks" onclick="openWin('win-tasks')">Task Center</button>
     <button data-win="win-settings" onclick="openWin('win-settings')">Settings</button>
-    <button onclick="window.open('http://127.0.0.1:8081/', '_blank')">App Manager (:8081)</button>
-    <button onclick="window.open('http://127.0.0.1:8082/', '_blank')">Toolkit (:8082)</button>
+    <button id="btn-app-manager" onclick="openService('app_manager')">App Manager</button>
+    <button id="btn-toolkit" onclick="openService('toolkit')">Toolkit</button>
   </div>
 
   <script>
@@ -246,8 +246,25 @@
     function updateClock() { document.getElementById('clock').textContent = new Date().toLocaleTimeString(); }
     setInterval(updateClock, 1000); updateClock();
 
+    const servicePorts = { desktop: 8080, app_manager: 8081, toolkit: 8082 };
+
+    function serviceUrl(id) {
+      const port = servicePorts[id] || 8080;
+      const host = window.location.hostname || '127.0.0.1';
+      return `${window.location.protocol}//${host}:${port}/`;
+    }
+
+    function openService(id) {
+      window.open(serviceUrl(id), '_blank');
+    }
+
     async function loadOS() {
       const info = await (await fetch('/api/os-info')).json();
+      if (Array.isArray(info.service_ports)) {
+        info.service_ports.forEach(s => { if (s.id && s.port) servicePorts[s.id] = s.port; });
+        document.getElementById('btn-app-manager').textContent = `App Manager (:${servicePorts.app_manager})`;
+        document.getElementById('btn-toolkit').textContent = `Toolkit (:${servicePorts.toolkit})`;
+      }
       document.getElementById('os-release').textContent = info.os_release || '(empty)';
       document.getElementById('os-fstab').textContent = info.fstab || '(empty)';
       const box = document.getElementById('subsystems');

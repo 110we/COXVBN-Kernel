@@ -18,15 +18,21 @@ import platform
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
+
 UI_APPS = Path(__file__).resolve().parent / "ui" / "apps.html"
 DEFAULT_STATE_FILE = REPO_ROOT / "out" / "app_manager_state.json"
 
@@ -728,7 +734,25 @@ class AppManagerStore:
         return HTTPStatus.OK, {"app_id": app_id, "platform": plat, "status": "builtin", "command": [target]}
 
 
-def make_app_manager_handler(store: AppManagerStore) -> type[BaseHTTPRequestHandler]:
+def make_app_manager_handler(
+    store: AppManagerStore,
+    service_config: dict[str, Any] | None = None,
+) -> type[BaseHTTPRequestHandler]:
+    cfg = service_config if service_config is not None else {
+        "host": "127.0.0.1",
+        "desktop_port": 8080,
+        "apps_port": 8081,
+        "toolkit_port": 8082,
+    }
+
+    def _services_list() -> list[dict[str, Any]]:
+        return build_service_ports(
+            str(cfg.get("host", "127.0.0.1")),
+            int(cfg.get("desktop_port", 8080)),
+            int(cfg.get("apps_port", 8081)),
+            int(cfg.get("toolkit_port", 8082)),
+        )
+
     class AppManagerHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return
@@ -773,11 +797,17 @@ def make_app_manager_handler(store: AppManagerStore) -> type[BaseHTTPRequestHand
                 self._send_json({
                     "service": "coxvbn-app-manager",
                     "status": "ok",
+                    "port": int(cfg.get("apps_port", 8081)),
+                    "services": _services_list(),
                     "package_manager": detect_package_manager(),
                     "runtimes": detect_runtimes(),
                     "total_apps": len(apps),
                     "installed_apps": sum(1 for a in apps if a["installed"]),
                 })
+                return
+
+            if parsed.path == "/api/services":
+                self._send_json({"services": _services_list()})
                 return
 
             if parsed.path == "/api/runtimes":
@@ -853,14 +883,31 @@ def make_app_manager_handler(store: AppManagerStore) -> type[BaseHTTPRequestHand
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run COXVBN-OS Multi-Platform App Manager")
-    parser.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8081, help="bind port (default: 8081)")
+    parser.add_argument("--host", default=env_host(), help="bind host (default: $COXVBN_HOST or 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=env_port("COXVBN_APPS_PORT", 8081), help="bind port (default: 8081)")
+    parser.add_argument("--desktop-port", type=int, default=env_port("COXVBN_DESKTOP_PORT", 8080), help="peer Desktop port")
+    parser.add_argument("--toolkit-port", type=int, default=env_port("COXVBN_TOOLKIT_PORT", 8082), help="peer Toolkit port")
+    parser.add_argument("--strict-port", action="store_true", help="fail instead of auto-selecting a free port if occupied")
     parser.add_argument("--state", default=str(DEFAULT_STATE_FILE), help="path to persistent state JSON")
     args = parser.parse_args()
 
+    cfg: dict[str, Any] = {
+        "host": args.host,
+        "desktop_port": args.desktop_port,
+        "apps_port": args.port,
+        "toolkit_port": args.toolkit_port,
+    }
     store = AppManagerStore(Path(args.state))
-    server = ThreadingHTTPServer((args.host, args.port), make_app_manager_handler(store))
-    print(f"COXVBN-OS App Manager running at http://{args.host}:{args.port}/")
+    server, actual_port, fell_back = bind_http_server(
+        args.host,
+        args.port,
+        make_app_manager_handler(store, cfg),
+        auto_fallback=not args.strict_port,
+    )
+    cfg["apps_port"] = actual_port
+    if fell_back:
+        print(f"[WARN] App Manager port {args.port} is occupied; automatically bound to {actual_port}")
+    print(f"COXVBN-OS App Manager running at http://{args.host}:{actual_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

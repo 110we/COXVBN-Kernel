@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from desktop.app_manager import detect_package_manager
+from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
 from toolbridge.catalog import TOOL_BY_ID, TOOL_CATALOG, TOOL_CATEGORIES
 
 UI_TOOLKIT = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -211,7 +212,25 @@ class ToolkitStore:
         }
 
 
-def make_toolkit_handler(store: ToolkitStore) -> type[BaseHTTPRequestHandler]:
+def make_toolkit_handler(
+    store: ToolkitStore,
+    service_config: dict[str, Any] | None = None,
+) -> type[BaseHTTPRequestHandler]:
+    cfg = service_config if service_config is not None else {
+        "host": "127.0.0.1",
+        "desktop_port": 8080,
+        "apps_port": 8081,
+        "toolkit_port": 8082,
+    }
+
+    def _services_list() -> list[dict[str, Any]]:
+        return build_service_ports(
+            str(cfg.get("host", "127.0.0.1")),
+            int(cfg.get("desktop_port", 8080)),
+            int(cfg.get("apps_port", 8081)),
+            int(cfg.get("toolkit_port", 8082)),
+        )
+
     class ToolkitHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return
@@ -256,10 +275,16 @@ def make_toolkit_handler(store: ToolkitStore) -> type[BaseHTTPRequestHandler]:
                 self._send_json({
                     "service": "coxvbn-security-toolkit",
                     "status": "ok",
+                    "port": int(cfg.get("toolkit_port", 8082)),
+                    "services": _services_list(),
                     "package_manager": detect_package_manager(),
                     "total_tools": len(tools),
                     "installed_tools": sum(1 for t in tools if t["installed"]),
                 })
+                return
+
+            if parsed.path == "/api/services":
+                self._send_json({"services": _services_list()})
                 return
 
             if parsed.path == "/api/tools/categories":
@@ -316,14 +341,31 @@ def make_toolkit_handler(store: ToolkitStore) -> type[BaseHTTPRequestHandler]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run COXVBN-OS Security & Ops Toolkit Service")
-    parser.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8082, help="bind port (default: 8082)")
+    parser.add_argument("--host", default=env_host(), help="bind host (default: $COXVBN_HOST or 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=env_port("COXVBN_TOOLKIT_PORT", 8082), help="bind port (default: 8082)")
+    parser.add_argument("--desktop-port", type=int, default=env_port("COXVBN_DESKTOP_PORT", 8080), help="peer Desktop port")
+    parser.add_argument("--apps-port", type=int, default=env_port("COXVBN_APPS_PORT", 8081), help="peer App Manager port")
+    parser.add_argument("--strict-port", action="store_true", help="fail instead of auto-selecting a free port if occupied")
     parser.add_argument("--state", default=str(DEFAULT_STATE_FILE), help="path to persistent state JSON")
     args = parser.parse_args()
 
+    cfg: dict[str, Any] = {
+        "host": args.host,
+        "desktop_port": args.desktop_port,
+        "apps_port": args.apps_port,
+        "toolkit_port": args.port,
+    }
     store = ToolkitStore(Path(args.state))
-    server = ThreadingHTTPServer((args.host, args.port), make_toolkit_handler(store))
-    print(f"COXVBN-OS Security & Ops Toolkit running at http://{args.host}:{args.port}/")
+    server, actual_port, fell_back = bind_http_server(
+        args.host,
+        args.port,
+        make_toolkit_handler(store, cfg),
+        auto_fallback=not args.strict_port,
+    )
+    cfg["toolkit_port"] = actual_port
+    if fell_back:
+        print(f"[WARN] Security Toolkit port {args.port} is occupied; automatically bound to {actual_port}")
+    print(f"COXVBN-OS Security & Ops Toolkit running at http://{args.host}:{actual_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

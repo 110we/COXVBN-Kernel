@@ -1,5 +1,9 @@
 # 仓库入口。make test 跑全部自检；make kernel 编裸机内核。
 JAVA ?= java
+HOST ?= 127.0.0.1
+DESKTOP_PORT ?= 8080
+APPS_PORT ?= 8081
+TOOLKIT_PORT ?= 8082
 
 .PHONY: all help build test test-netos test-security test-astra test-compat \
         test-smoke test-failure kernel kernel-size kernel-test kernel-m4 \
@@ -72,16 +76,16 @@ os-bundle:
 	bash scripts/build-release.sh
 
 desktop:
-	python3 desktop/server.py --port 8080
+	python3 desktop/server.py --host $(HOST) --port $(DESKTOP_PORT) --apps-port $(APPS_PORT) --toolkit-port $(TOOLKIT_PORT)
 
 app-manager:
-	python3 desktop/app_manager.py --port 8081
+	python3 desktop/app_manager.py --host $(HOST) --port $(APPS_PORT) --desktop-port $(DESKTOP_PORT) --toolkit-port $(TOOLKIT_PORT)
 
 toolkit:
-	PYTHONPATH=. python3 toolbridge/toolkit_server.py --port 8082
+	PYTHONPATH=. python3 toolbridge/toolkit_server.py --host $(HOST) --port $(TOOLKIT_PORT) --desktop-port $(DESKTOP_PORT) --apps-port $(APPS_PORT)
 
 services:
-	python3 scripts/start-services.py
+	python3 scripts/start-services.py --host $(HOST) --desktop-port $(DESKTOP_PORT) --apps-port $(APPS_PORT) --toolkit-port $(TOOLKIT_PORT)
 
 services-test:
 	PYTHONPATH=. python3 -m unittest desktop/test_app_manager.py toolbridge/test_toolkit.py -v

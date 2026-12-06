@@ -53,11 +53,11 @@
   <header>
     <div>
       <strong>COXVBN-OS 应用管理中心</strong>
-      <span class="muted">Port 8081 · Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN</span>
+      <span id="port-subtitle" class="muted">Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN</span>
     </div>
     <div class="row">
-      <a href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop :8080</a>
-      <a href="http://127.0.0.1:8082/" style="color:var(--accent);text-decoration:none;font-size:13px">Toolkit :8082</a>
+      <a id="link-desktop" href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop</a>
+      <a id="link-toolkit" href="http://127.0.0.1:8082/" style="color:var(--accent);text-decoration:none;font-size:13px">Toolkit</a>
     </div>
   </header>
 
@@ -105,6 +105,25 @@
   <script>
     async function loadHealth() {
       const h = await fetch('/api/health').then(r => r.json());
+      if (Array.isArray(h.services)) {
+        const host = window.location.hostname || '127.0.0.1';
+        const proto = window.location.protocol;
+        const map = Object.fromEntries(h.services.map(s => [s.id, s.port]));
+        if (map.apps_port || map.app_manager) {
+          const p = map.app_manager || h.port;
+          document.getElementById('port-subtitle').textContent = `Port ${p} · Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN`;
+        }
+        if (map.desktop) {
+          const a = document.getElementById('link-desktop');
+          a.href = `${proto}//${host}:${map.desktop}/`;
+          a.textContent = `Desktop :${map.desktop}`;
+        }
+        if (map.toolkit) {
+          const a = document.getElementById('link-toolkit');
+          a.href = `${proto}//${host}:${map.toolkit}/`;
+          a.textContent = `Toolkit :${map.toolkit}`;
+        }
+      }
       document.getElementById('pm-info').textContent =
         `包管理器: ${h.package_manager.binary || '未检测到'} | 已安装 ${h.installed_apps}/${h.total_apps}`;
       const rt = h.runtimes;

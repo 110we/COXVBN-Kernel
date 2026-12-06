@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
+
 ROOTFS_DIR = REPO_ROOT / "system" / "rootfs"
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
 
@@ -31,7 +38,12 @@ def read_text_safe(path: Path) -> str:
         return ""
 
 
-def collect_os_info() -> dict:
+def collect_os_info(service_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    cfg = service_config or {}
+    host = str(cfg.get("host", "127.0.0.1"))
+    desktop_port = int(cfg.get("desktop_port", 8080))
+    apps_port = int(cfg.get("apps_port", 8081))
+    toolkit_port = int(cfg.get("toolkit_port", 8082))
     return {
         "os_release": read_text_safe(ROOTFS_DIR / "etc" / "os-release").strip(),
         "hostname": read_text_safe(ROOTFS_DIR / "etc" / "hostname").strip() or "coxvbn-os",
@@ -45,15 +57,11 @@ def collect_os_info() -> dict:
             {"name": "M5 FDT Driver Registry", "status": "verified", "detail": "PL011, GICv2, virtio-blk via driver model"},
             {"name": "VFS & ext2 Storage", "status": "verified", "detail": "ramfs + virtio-blk ext2 rootfs"},
             {"name": "EL0 Userspace Shell", "status": "verified", "detail": "ls, cat, uname, info, help, exit"},
-            {"name": "Desktop Compositor", "status": "active", "detail": "Port 8080: Web window manager + live rootfs"},
-            {"name": "Multi-Platform App Manager", "status": "active", "detail": "Port 8081: Linux / Windows (.exe) / Android (.apk) apps"},
-            {"name": "Security & Ops Toolkit", "status": "active", "detail": "Port 8082: Toolbridge whitelisted security/diagnostic tools"},
+            {"name": "Desktop Compositor", "status": "active", "detail": f"Port {desktop_port}: Web window manager (landscape/portrait) + live rootfs"},
+            {"name": "Multi-Platform App Manager", "status": "active", "detail": f"Port {apps_port}: Linux / Windows (.exe) / Android (.apk) apps"},
+            {"name": "Security & Ops Toolkit", "status": "active", "detail": f"Port {toolkit_port}: Toolbridge whitelisted security/diagnostic tools"},
         ],
-        "service_ports": [
-            {"name": "Desktop", "port": 8080, "url": "http://127.0.0.1:8080/"},
-            {"name": "App Manager", "port": 8081, "url": "http://127.0.0.1:8081/"},
-            {"name": "Security Toolkit", "port": 8082, "url": "http://127.0.0.1:8082/"},
-        ],
+        "service_ports": build_service_ports(host, desktop_port, apps_port, toolkit_port),
     }
 
 
@@ -100,74 +108,105 @@ def run_shell_command(cmd_line: str) -> str:
     return f"sh: unknown command: {cmd} (try 'help')"
 
 
-class DesktopHandler(BaseHTTPRequestHandler):
-    def log_message(self, format: str, *args: object) -> None:
-        return
+def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[BaseHTTPRequestHandler]:
+    cfg = service_config if service_config is not None else {
+        "host": "127.0.0.1",
+        "desktop_port": 8080,
+        "apps_port": 8081,
+        "toolkit_port": 8082,
+    }
 
-    def _send_json(self, payload: object, status: int = HTTPStatus.OK) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    class _DesktopHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
 
-    def do_GET(self) -> None:
-        parsed = urlparse(self.path)
-        if parsed.path in ("/", "/index.html"):
-            html = UI_INDEX.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html)))
+        def _send_json(self, payload: object, status: int = HTTPStatus.OK) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(html)
-            return
-        if parsed.path == "/api/os-info":
-            self._send_json(collect_os_info())
-            return
-        if parsed.path == "/api/services":
-            self._send_json({"services": collect_os_info()["service_ports"]})
-            return
-        if parsed.path == "/api/rootfs":
-            qs = parse_qs(parsed.query)
-            if "path" in qs:
-                target = safe_rootfs_path(qs["path"][0])
-                if not target or not target.is_file():
-                    self._send_json({"error": "file not found"}, HTTPStatus.NOT_FOUND)
-                    return
-                self._send_json({"path": qs["path"][0], "content": read_text_safe(target)})
-                return
-            self._send_json({"files": list_rootfs_files()})
-            return
-        self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+            self.wfile.write(body)
 
-    def do_POST(self) -> None:
-        parsed = urlparse(self.path)
-        if parsed.path == "/api/shell":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                self._send_json({"error": "invalid content-length"}, HTTPStatus.BAD_REQUEST)
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path in ("/", "/index.html"):
+                html = UI_INDEX.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html)))
+                self.end_headers()
+                self.wfile.write(html)
                 return
-            raw = self.rfile.read(max(0, min(length, 4096)))
-            try:
-                data = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+            if parsed.path == "/api/os-info":
+                self._send_json(collect_os_info(cfg))
                 return
-            output = run_shell_command(str(data.get("cmd", "")))
-            self._send_json({"output": output})
-            return
-        self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+            if parsed.path == "/api/services":
+                self._send_json({"services": collect_os_info(cfg)["service_ports"]})
+                return
+            if parsed.path == "/api/rootfs":
+                qs = parse_qs(parsed.query)
+                if "path" in qs:
+                    target = safe_rootfs_path(qs["path"][0])
+                    if not target or not target.is_file():
+                        self._send_json({"error": "file not found"}, HTTPStatus.NOT_FOUND)
+                        return
+                    self._send_json({"path": qs["path"][0], "content": read_text_safe(target)})
+                    return
+                self._send_json({"files": list_rootfs_files()})
+                return
+            self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/shell":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                except ValueError:
+                    self._send_json({"error": "invalid content-length"}, HTTPStatus.BAD_REQUEST)
+                    return
+                raw = self.rfile.read(max(0, min(length, 4096)))
+                try:
+                    data = json.loads(raw.decode("utf-8") or "{}")
+                except json.JSONDecodeError:
+                    self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+                    return
+                output = run_shell_command(str(data.get("cmd", "")))
+                self._send_json({"output": output})
+                return
+            self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+    return _DesktopHandler
+
+
+DesktopHandler = make_desktop_handler()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run COXVBN-OS Desktop Environment")
-    parser.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8080, help="bind port (default: 8080)")
+    parser.add_argument("--host", default=env_host(), help="bind host (default: $COXVBN_HOST or 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=env_port("COXVBN_DESKTOP_PORT", 8080), help="bind port (default: 8080)")
+    parser.add_argument("--apps-port", type=int, default=env_port("COXVBN_APPS_PORT", 8081), help="peer App Manager port")
+    parser.add_argument("--toolkit-port", type=int, default=env_port("COXVBN_TOOLKIT_PORT", 8082), help="peer Toolkit port")
+    parser.add_argument("--strict-port", action="store_true", help="fail instead of auto-selecting a free port if occupied")
     args = parser.parse_args()
-    server = ThreadingHTTPServer((args.host, args.port), DesktopHandler)
-    print(f"COXVBN-OS Desktop running at http://{args.host}:{args.port}/")
+
+    cfg: dict[str, Any] = {
+        "host": args.host,
+        "desktop_port": args.port,
+        "apps_port": args.apps_port,
+        "toolkit_port": args.toolkit_port,
+    }
+    server, actual_port, fell_back = bind_http_server(
+        args.host,
+        args.port,
+        make_desktop_handler(cfg),
+        auto_fallback=not args.strict_port,
+    )
+    cfg["desktop_port"] = actual_port
+    if fell_back:
+        print(f"[WARN] Desktop port {args.port} is occupied; automatically bound to {actual_port}")
+    print(f"COXVBN-OS Desktop running at http://{args.host}:{actual_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

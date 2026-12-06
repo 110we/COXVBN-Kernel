@@ -119,9 +119,7 @@ $(STAGE)/hello.txt:
 
 $(DISK): $(STAGE)/hello.txt
 > rm -f $@
-> @if [ -n "$(HAVE_MKFS)" ]; then \
-    mke2fs -q -F -t ext2 -b 1024 -O ^extent -d $(STAGE) $@ 1024; \
-  else : > $@; fi
+> @bash ../scripts/mk-ext2-img.sh "$(STAGE)" "$@" 1024
 
 run: $(BUILD)/kernel.bin $(DISK)
 > $(QEMU) $(QEMUFLAGS) $(DISKFLAGS) -serial stdio -kernel $<

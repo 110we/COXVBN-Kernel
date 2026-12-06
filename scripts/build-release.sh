@@ -33,9 +33,10 @@ with tarfile.open(bundle_path, "w:gz") as tf:
         p = repo / root_file
         if p.is_file():
             tf.add(p, arcname=f"COXVBN-OS/{root_file}")
-    start_srv = repo / "scripts" / "start-services.py"
-    if start_srv.is_file():
-        tf.add(start_srv, arcname="COXVBN-OS/scripts/start-services.py")
+    for script_name in ("start-services.py", "mk-ext2-img.sh"):
+        p = repo / "scripts" / script_name
+        if p.is_file():
+            tf.add(p, arcname=f"COXVBN-OS/scripts/{script_name}")
     for folder in ("system", "desktop", "toolbridge", "env"):
         src = repo / folder
         for p in sorted(src.rglob("*")):

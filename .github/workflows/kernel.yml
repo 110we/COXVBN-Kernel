@@ -91,6 +91,13 @@ jobs:
       - name: 编译
         run: make -C kernel
 
+      - name: 验证无 xattr 文件系统 ext2 镜像回落链路（debugfs）
+        run: |
+          COXVBN_EXT2_FORCE_DEBUGFS=1 bash scripts/mk-ext2-img.sh system/rootfs /tmp/test-noxattr.img 1024
+          debugfs -R "cat hello.txt" /tmp/test-noxattr.img | grep -q "hello from ext2"
+          debugfs -R "cat etc/os-release" /tmp/test-noxattr.img | grep -q "COXVBN-OS"
+          rm -f /tmp/test-noxattr.img
+
       - name: 开机与 P0 断言
         run: |
           set -o pipefail

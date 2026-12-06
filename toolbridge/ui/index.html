@@ -49,11 +49,11 @@
   <header>
     <div>
       <strong>COXVBN-OS 安全评估与运维工具箱</strong>
-      <span class="muted">Port 8082 · 白名单安装 · 探测与审计</span>
+      <span id="port-subtitle" class="muted">白名单安装 · 探测与审计</span>
     </div>
     <div class="row">
-      <a href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop :8080</a>
-      <a href="http://127.0.0.1:8081/" style="color:var(--accent);text-decoration:none;font-size:13px">App Manager :8081</a>
+      <a id="link-desktop" href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop</a>
+      <a id="link-apps" href="http://127.0.0.1:8081/" style="color:var(--accent);text-decoration:none;font-size:13px">App Manager</a>
     </div>
   </header>
 
@@ -96,6 +96,24 @@
         fetch('/api/health').then(r => r.json()),
         fetch('/api/tools?' + params.toString()).then(r => r.json())
       ]);
+      if (Array.isArray(health.services)) {
+        const host = window.location.hostname || '127.0.0.1';
+        const proto = window.location.protocol;
+        const map = Object.fromEntries(health.services.map(s => [s.id, s.port]));
+        if (map.toolkit || health.port) {
+          document.getElementById('port-subtitle').textContent = `Port ${map.toolkit || health.port} · 白名单安装 · 探测与审计`;
+        }
+        if (map.desktop) {
+          const a = document.getElementById('link-desktop');
+          a.href = `${proto}//${host}:${map.desktop}/`;
+          a.textContent = `Desktop :${map.desktop}`;
+        }
+        if (map.app_manager) {
+          const a = document.getElementById('link-apps');
+          a.href = `${proto}//${host}:${map.app_manager}/`;
+          a.textContent = `App Manager :${map.app_manager}`;
+        }
+      }
       document.getElementById('summary').textContent =
         `包管理器: ${health.package_manager.binary || '未检测到'} | 已安装 ${health.installed_tools}/${health.total_tools}`;
       document.getElementById('tool-grid').innerHTML = data.tools.map(t => {
