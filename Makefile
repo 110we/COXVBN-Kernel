@@ -1,8 +1,18 @@
 # 仓库入口。make test 跑全部自检；make kernel 编裸机内核。
 JAVA ?= java
 
-.PHONY: all build test test-netos test-security test-astra test-compat \
-        test-smoke test-failure kernel kernel-test kernel-m4 clean
+.PHONY: all help build test test-netos test-security test-astra test-compat \
+        test-smoke test-failure kernel kernel-size kernel-test kernel-m4 clean
+
+help:
+	@echo "COXVBN-Kernel 常用目标:"
+	@echo "  make build        编译 Java 层服务"
+	@echo "  make test         运行全部 Java/Python 集成与安全自检"
+	@echo "  make kernel       编译 AArch64 裸机内核 (kernel/build/kernel.bin)"
+	@echo "  make kernel-size  显示裸机内核 ELF 各段体积"
+	@echo "  make kernel-test  在 QEMU 中启动裸机内核并执行 P0 断言"
+	@echo "  make kernel-m4    在 QEMU 中执行 M4 (EL0 init -> shell) 验收"
+	@echo "  make clean        清理构建产物"
 
 all: build
 
@@ -33,6 +43,9 @@ test-failure: build
 
 kernel:
 	$(MAKE) -C kernel
+
+kernel-size:
+	$(MAKE) -C kernel size
 
 kernel-test:
 	$(MAKE) -C kernel test

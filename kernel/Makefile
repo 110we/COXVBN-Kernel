@@ -5,9 +5,20 @@
 
 .RECIPEPREFIX = >
 
-CROSS ?= aarch64-linux-gnu-
+ifeq ($(origin CROSS), undefined)
+  ifeq ($(shell command -v aarch64-linux-gnu-gcc 2>/dev/null),)
+    ifeq ($(shell uname -m),aarch64)
+      CROSS :=
+    else
+      CROSS := aarch64-linux-gnu-
+    endif
+  else
+    CROSS := aarch64-linux-gnu-
+  endif
+endif
 CC := $(CROSS)gcc
 LD := $(CROSS)ld
+SIZE := $(CROSS)size
 
 BUILD := build
 .DEFAULT_GOAL := all
@@ -69,9 +80,12 @@ QEMU_EXTRA ?=
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all run test test-cmd test-m4 clean
+.PHONY: all run test test-cmd test-m4 size clean
 
 all: $(BUILD)/kernel.bin
+
+size: $(BUILD)/kernel.elf
+> $(SIZE) $<
 
 $(BUILD):
 > mkdir -p $@
