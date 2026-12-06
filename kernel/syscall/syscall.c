@@ -165,7 +165,7 @@ u64 syscall_dispatch(u64 nr, u64 a0, u64 a1, u64 a2)
     case SYS_PIPE: {
         int pair[2];
 
-        if (g_from_el0 && !u_ok(a0, sizeof(pair))) {
+        if (g_from_el0 && !u_ok(a0, sizeof(pair), 1)) {
             return deny(nr, a0);
         }
         if (vfs_pipe(pair) != 0) {
