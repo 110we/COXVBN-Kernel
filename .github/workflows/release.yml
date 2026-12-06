@@ -87,6 +87,8 @@ jobs:
 
           - **全面漏洞修复与图标完善（v1.0.2）**：修复内核 \`sched_sigreturn\` EL0→EL1 提权漏洞、\`sched_deliver_signal\` 用户栈越界写内核漏洞、\`sched_set_handler\` 数组越界/拦截 \`SIGKILL\` 漏洞及 \`vfs_write\` 64 位整数回绕与 \`T_EXT2\` 释放标记；清理未编译历史文件 \`kernel/vm_page.c\`；Web 三端口补齐跨站 CSRF 校验、全页 XSS 转义、安全响应头、流式 SHA-256 防大文件 OOM，并全面加入 COXVBN-OS SVG 品牌 Logo、Favicon 与功能/平台/分类矢量图标。
 
+          - **可自定义侧边栏工具（v1.0.3）**：桌面新增可自定义工具侧边栏（横屏支持折叠图标条与左/右停靠切换，竖屏自动转为侧滑抽屉），支持自由增删、排序、选 SVG 图标并配置窗口/动态服务端口/EL0 Shell 命令/HTTP(S) 链接四类动作，经 \`/api/sidebar\` 持久化并带协议与 CSRF 校验。
+
           ### 快速启动
           \`\`\`bash
           tar -xzf COXVBN-OS-${VER}-aarch64-bundle.tar.gz
