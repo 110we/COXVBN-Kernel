@@ -1,0 +1,6 @@
+run=47629192677
+commit=4496ac602c7720b9d0863ff101c363d370d4f70e
+qemu=QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+gcc=aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+uname=Linux ip-10-0-143-68 7.0.0-1018-aws #19~24.04.1-Ubuntu SMP PREEMPT Thu Nov 12 17:17:32 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+serial_bytes=0
