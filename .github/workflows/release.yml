@@ -1,0 +1,105 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: 构建并发布 COXVBN-OS 发行版
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装交叉编译器与 QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs
+
+      - name: 运行三端口服务单元测试（8080 / 8081 / 8082）
+        run: PYTHONPATH=. python3 -m unittest desktop/test_desktop.py desktop/test_app_manager.py toolbridge/test_toolkit.py -v
+
+      - name: 运行 FDT 边界与 M5 驱动注册表宿主机回归
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -DFDT_HOST_TEST \
+            -ffunction-sections -fdata-sections -Ikernel/include \
+            tests/unit/fdt_compat_test.c drivers/bus/fdt.c \
+            -Wl,--gc-sections -o /tmp/fdt_compat_test
+          /tmp/fdt_compat_test
+          make -C kernel test-driver-host
+
+      - name: 编译裸机内核并运行 QEMU P0/M5/M4 验收
+        run: |
+          make -C kernel
+          bash .github/scripts/bare-qemu-test.sh
+          make -C kernel test-m4
+
+      - name: 打包完整发行包与校验文件
+        id: pack
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          bash scripts/build-release.sh out "${VER}"
+          ls -lh out/
+          cat out/SHA256SUMS.txt
+
+      - name: 创建并上传 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          VER="${{ steps.pack.outputs.version }}"
+          cat > /tmp/release_notes.md <<EOF
+          ## COXVBN-OS ${TAG} (AArch64 Kernel + Desktop + Multi-Port Services)
+
+          ### 发行包内容
+          - \`COXVBN-OS-${VER}-aarch64-bundle.tar.gz\`：完整系统发行包（含 AArch64 裸机内核镜像 \`kernel.bin\`/\`kernel.elf\`/\`kernel.map\`、\`disk.img\` ext2 镜像、\`system/rootfs\`、\`desktop/\` 桌面与 8081 应用管理、\`toolbridge/\` 8082 安全与运维工具箱、\`scripts/start-services.py\` 与 \`env/\` QEMU/Docker 运行环境）。
+          - \`COXVBN-Kernel-${VER}-aarch64.bin\` / \`COXVBN-Kernel-${VER}-aarch64.elf\`：裸机内核直接可启动镜像与带符号 ELF。
+          - \`SHA256SUMS.txt\`：所有发行产物的 SHA-256 校验值。
+
+          ### 核心更新
+          - **内核与驱动**：整合内存/slab/MMU/进程生命周期修复（PR #1）、FDT 边界加固（PR #8）、M5 DTB 驱动注册表（PL011/GICv2/virtio-blk）与 EL0 syscall PTE 权限校验；修复 \`proc_exec\` / \`proc_exec_path\` 内存泄漏与 double-free、\`elf_load\` 溢出与页清零、\`SYS_LIST\` 路径校验与 ext2 边界读。
+          - **桌面系统（端口 8080）**：新增 **自动 / 横屏 / 竖屏** 三档方向布局切换（横屏多窗口网格，竖屏单栏沉浸 + 触控 Dock，持久化至 \`localStorage\`）。
+          - **多平台应用管理中心（端口 8081）**：支持 Linux 原生应用、Windows 电脑应用（\`.exe\`/\`.msi\` via Wine/Box64 探测桥接）、Android 安卓应用（\`.apk\` ZIP/ABI 解析 + Waydroid/ADB/Shizuku 探测桥接）及 COXVBN 内置组件。
+          - **Toolbridge 安全与运维工具箱（端口 8082）**：收录 6 大类 29 款开源网络探测、Web 评估、抓包、密码审计、二进制调试与系统排障工具，支持白名单安装、强制授权确认与审计日志。
+
+          ### 快速启动
+          \`\`\`bash
+          tar -xzf COXVBN-OS-${VER}-aarch64-bundle.tar.gz
+          cd COXVBN-OS
+          python3 scripts/start-services.py   # 一键启动 :8080 桌面 / :8081 应用管理 / :8082 工具箱
+          \`\`\`
+
+          ### SHA-256 校验
+          \`\`\`
+          $(cat out/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" out/* --clobber
+            gh release edit "${TAG}" --title "COXVBN-OS ${TAG}" --notes-file /tmp/release_notes.md
+          else
+            gh release create "${TAG}" out/* \
+              --title "COXVBN-OS ${TAG}" \
+              --notes-file /tmp/release_notes.md
+          fi
