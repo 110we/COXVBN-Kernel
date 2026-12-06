@@ -21,6 +21,18 @@
     .ico { width: 15px; height: 15px; flex: 0 0 auto; vertical-align: middle; }
     .brand { display: inline-flex; align-items: center; gap: 8px; }
     .brand-logo { width: 22px; height: 22px; border-radius: 6px; }
+    .user-avatar {
+      width: 26px; height: 26px; border-radius: 999px; object-fit: cover; object-position: center 18%;
+      border: 1.5px solid var(--accent); box-shadow: 0 0 10px rgba(76, 201, 240, 0.35);
+    }
+    .user-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+    .sb-profile {
+      padding: 10px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; background: rgba(76, 201, 240, 0.06);
+    }
+    .sb-profile .user-avatar { width: 38px; height: 38px; }
+    .sidebar.collapsed .sb-profile { justify-content: center; padding: 8px 6px; }
+    .sidebar.collapsed .sb-profile .sb-text { display: none; }
     .topbar {
       min-height: 42px; padding: 6px 12px; display: flex; flex-wrap: wrap;
       align-items: center; justify-content: space-between; gap: 8px;
@@ -202,12 +214,23 @@
         </button>
       </div>
       <div id="clock" style="color:var(--muted)"></div>
+      <div class="user-pill" title="当前用户: 110we">
+        <img class="user-avatar" src="/assets/avatar.jpg" alt="110we" />
+        <span class="brand-sub">110we</span>
+      </div>
     </div>
   </div>
 
   <div class="main-shell" id="main-shell">
     <div class="sb-backdrop" id="sb-backdrop" onclick="closePortraitDrawer()"></div>
     <aside class="sidebar" id="sidebar" aria-label="自定义侧边栏工具">
+      <div class="sb-profile">
+        <img class="user-avatar" src="/assets/avatar.jpg" alt="110we" />
+        <div class="sb-text" style="min-width:0">
+          <div style="font-weight:600;font-size:13px">110we</div>
+          <div style="font-size:11px;color:var(--muted)">COXVBN-OS 1.0</div>
+        </div>
+      </div>
       <div class="sb-head">
         <strong class="sb-title">工具侧边栏</strong>
         <div class="sb-head-actions">

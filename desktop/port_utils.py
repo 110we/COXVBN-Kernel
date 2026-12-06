@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 LOGO_SVG_PATH = Path(__file__).resolve().parent / "ui" / "assets" / "coxvbn-logo.svg"
+AVATAR_JPG_PATH = Path(__file__).resolve().parent / "ui" / "assets" / "avatar.jpg"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -42,14 +43,18 @@ def send_security_headers(handler: BaseHTTPRequestHandler, *, is_api: bool = Fal
 
 
 def serve_logo_asset(handler: BaseHTTPRequestHandler, path: str) -> bool:
-    """Serve the COXVBN-OS SVG logo and favicon across all service ports."""
-    if path not in ("/favicon.ico", "/assets/coxvbn-logo.svg"):
+    """Serve COXVBN-OS logo, favicon, and user avatar assets across all service ports."""
+    if path in ("/favicon.ico", "/assets/coxvbn-logo.svg"):
+        asset_path, content_type = LOGO_SVG_PATH, "image/svg+xml; charset=utf-8"
+    elif path == "/assets/avatar.jpg":
+        asset_path, content_type = AVATAR_JPG_PATH, "image/jpeg"
+    else:
         return False
-    if not LOGO_SVG_PATH.is_file():
+    if not asset_path.is_file():
         return False
-    body = LOGO_SVG_PATH.read_bytes()
+    body = asset_path.read_bytes()
     handler.send_response(HTTPStatus.OK)
-    handler.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+    handler.send_header("Content-Type", content_type)
     handler.send_header("Content-Length", str(len(body)))
     handler.send_header("Cache-Control", "public, max-age=3600")
     send_security_headers(handler, is_api=False)

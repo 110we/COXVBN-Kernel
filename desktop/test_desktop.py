@@ -111,6 +111,12 @@ class DesktopServerTests(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             self.assertIn("<svg", resp.read().decode("utf-8"))
 
+        with urlopen(f"http://127.0.0.1:{self.port}/assets/avatar.jpg") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Type"), "image/jpeg")
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertTrue(resp.read().startswith(b"\xff\xd8\xff"))
+
         # Reject cross-origin CSRF POST
         req_csrf = Request(
             f"http://127.0.0.1:{self.port}/api/shell",
