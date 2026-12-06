@@ -14,6 +14,7 @@
 #define FDT_MAGIC     0xd00dfeedUL
 #define FDT_HDR_SIZE  40UL
 #define FDT_CUR_VER   17UL
+#define FDT_MAX_SIZE  (2UL * 1024UL * 1024UL)
 
 /* 结构块 token（大端 u32） */
 #define FDT_BEGIN_NODE 1UL
@@ -43,8 +44,11 @@ enum {
 struct node_state {
     int kind;
     int nseg;
+    int reg_invalid;
     u64 base[2];
     u64 size[2];
+    char name[32];
+    char compatible[64];
 };
 
 static struct dtb_info g_dt;
@@ -172,23 +176,34 @@ static void node_reset(struct node_state *n)
 {
     n->kind = NODE_PLAIN;
     n->nseg = 0;
+    n->reg_invalid = 0;
     n->base[0] = 0;
     n->base[1] = 0;
     n->size[0] = 0;
     n->size[1] = 0;
+    n->name[0] = '\0';
+    n->compatible[0] = '\0';
 }
 
 static void node_reg(struct node_state *n, const u8 *d, u32 len)
 {
     u32 ac = g_dt.addr_cells ? g_dt.addr_cells : 2;
     u32 sc = g_dt.size_cells ? g_dt.size_cells : 2;
-    u32 per = (ac + sc) * 4u;
+    u32 per;
     u32 off = 0;
 
-    if (per == 0) {
+    /* This parser intentionally supports 32/64-bit cells only. Never let
+     * untrusted cell counts drive pointer arithmetic or truncated decoding. */
+    if (ac > 2 || sc > 2 || ac == 0 || sc == 0) {
+        n->reg_invalid = 1;
         return;
     }
-    while (off + per <= len && n->nseg < 2) {
+    per = (ac + sc) * 4u;
+    if (per == 0 || len == 0 || (len % per) != 0 || len / per > 2) {
+        n->reg_invalid = 1;
+        return;
+    }
+    while (off < len) {
         n->base[n->nseg] = cells_u64(d + off, ac);
         n->size[n->nseg] = cells_u64(d + off + ac * 4u, sc);
         n->nseg++;
@@ -198,6 +213,31 @@ static void node_reg(struct node_state *n, const u8 *d, u32 len)
 
 static void node_finish(struct node_state *n)
 {
+    u64 end = n->base[0] + n->size[0];
+    u64 end2 = n->base[1] + n->size[1];
+    int ranges_ok = !n->reg_invalid && n->nseg >= 1 && n->size[0] != 0 &&
+                    end >= n->base[0] && n->base[0] < DEV_WIN_TOP &&
+                    end <= DEV_WIN_TOP;
+
+    if (n->nseg >= 2) {
+        ranges_ok = ranges_ok && n->size[1] != 0 &&
+                    end2 >= n->base[1] && n->base[1] < DEV_WIN_TOP &&
+                    end2 <= DEV_WIN_TOP;
+    }
+
+    /* 只有完整落在现有页表 MMIO 窗口内的资源才能进入注册表。 */
+    if (n->compatible[0] != '\0' && ranges_ok &&
+        g_dt.device_count < DTB_DEVICE_MAX) {
+        struct dtb_device *d = &g_dt.devices[g_dt.device_count++];
+        copy_cstr((const u8 *)n->name, 31, d->name, sizeof(d->name));
+        copy_cstr((const u8 *)n->compatible, 63, d->compatible,
+                  sizeof(d->compatible));
+        d->base = n->base[0];
+        d->size = n->size[0];
+        d->base2 = n->nseg >= 2 ? n->base[1] : 0;
+        d->size2 = n->nseg >= 2 ? n->size[1] : 0;
+    }
+
     if (n->kind == NODE_UART && n->nseg >= 1) {
         g_dt.uart_base = n->base[0];
         g_dt.uart_size = n->size[0];
@@ -240,6 +280,8 @@ static void handle_prop(u32 depth, const char *path, const char *name,
     }
 
     if (str_eq(name, "compatible")) {
+        copy_cstr(d, len, g_ns[depth].compatible,
+                  sizeof(g_ns[depth].compatible));
         if (compat_has(d, len, "arm,pl011")) {
             g_ns[depth].kind = NODE_UART;
         } else if (compat_has(d, len, "arm,cortex-a15-gic") ||
@@ -306,6 +348,8 @@ static int scan(void)
                 return -1;
             }
             node_reset(&g_ns[depth]);
+            copy_cstr(g_base + pos, nlen, g_ns[depth].name,
+                      sizeof(g_ns[depth].name));
             if (str_eq(path, "/memory") || str_has_prefix(path, "/memory@")) {
                 g_ns[depth].kind = NODE_MEM;
             }
@@ -390,9 +434,11 @@ int fdt_init(u64 pa)
         g_dt.err = "totalsize too small";
         return -1;
     }
-    /* The complete blob must remain inside the mapped RAM window. */
-    if ((u64)total > KERN_WIN_TOP - pa) {
-        g_dt.err = "dtb blob outside kernel map";
+    /* The DTB pointer and its entire declared extent must stay in mapped RAM.
+     * Cap the blob before any offset arithmetic to prevent wrap/over-read. */
+    if (total > FDT_MAX_SIZE || pa > KERN_WIN_TOP ||
+        (u64)total > KERN_WIN_TOP - pa) {
+        g_dt.err = "totalsize outside safe RAM window";
         return -1;
     }
     g_dt.totalsize = total;

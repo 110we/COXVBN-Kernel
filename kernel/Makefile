@@ -16,6 +16,7 @@ ifeq ($(origin CROSS), undefined)
     CROSS := aarch64-linux-gnu-
   endif
 endif
+HOST_CC ?= cc
 CC := $(CROSS)gcc
 LD := $(CROSS)ld
 SIZE := $(CROSS)size
@@ -40,6 +41,7 @@ SRCS := \
         scheduler/sched.c \
         syscall/syscall.c \
         vfs/vfs.c \
+        ../drivers/core/driver_model.c \
         ../drivers/storage/virtio_blk.c \
         ../drivers/bus/fdt.c \
         ../filesystems/ext2/ext2.c
@@ -80,7 +82,7 @@ QEMU_EXTRA ?=
 
 -include $(OBJS:.o=.d)
 
-.PHONY: all run test test-cmd test-m4 size clean
+.PHONY: all run test test-driver-host test-cmd test-m4 size clean
 
 all: $(BUILD)/kernel.bin
 
@@ -124,7 +126,12 @@ $(DISK): $(STAGE)/hello.txt
 run: $(BUILD)/kernel.bin $(DISK)
 > $(QEMU) $(QEMUFLAGS) $(DISKFLAGS) -serial stdio -kernel $<
 
-test: $(BUILD)/kernel.bin $(DISK)
+test-driver-host: | $(BUILD)
+> $(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -I include \
+>     tests/driver_registry_test.c ../drivers/core/driver_model.c -o $(BUILD)/driver_registry_test
+> $(BUILD)/driver_registry_test
+
+test: $(BUILD)/kernel.bin $(DISK) test-driver-host
 > @rm -f $(BUILD)/serial.log
 > @timeout 10 $(QEMU) $(QEMUFLAGS) $(DISKFLAGS) $(QEMU_EXTRA) -serial file:$(BUILD)/serial.log -kernel $< || true
 > @cat $(BUILD)/serial.log
