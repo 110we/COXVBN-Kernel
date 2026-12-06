@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>COXVBN-OS Security &amp; Ops Toolkit (:8082)</title>
+  <style>
+    :root {
+      --bg1: #0b1020; --glass: rgba(18, 25, 45, 0.88);
+      --border: rgba(120, 160, 255, 0.28); --accent: #4cc9f0; --ok: #4ade80;
+      --warn: #fbbf24; --text: #e6edf7; --muted: #93a4c3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 80% 15%, #2a1b4e, var(--bg1) 65%);
+      padding: 16px;
+    }
+    header, .panel {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 16px; margin-bottom: 14px;
+    }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    input, select, button {
+      background: rgba(10, 16, 32, 0.75); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 10px; border-radius: 7px; font-size: 13px;
+    }
+    button { background: rgba(76, 201, 240, 0.16); cursor: pointer; }
+    button:hover { background: rgba(76, 201, 240, 0.3); }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; }
+    .b-ok { background: rgba(74, 222, 128, 0.18); color: var(--ok); }
+    .b-info { background: rgba(76, 201, 240, 0.18); color: var(--accent); }
+    .b-warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    pre {
+      background: rgba(0, 0, 0, 0.38); padding: 10px; border-radius: 7px;
+      overflow: auto; font-size: 12px; margin: 8px 0 0; color: #b8f2e6;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>COXVBN-OS 安全评估与运维工具箱</strong>
+      <span class="muted">Port 8082 · 白名单安装 · 探测与审计</span>
+    </div>
+    <div class="row">
+      <a href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop :8080</a>
+      <a href="http://127.0.0.1:8081/" style="color:var(--accent);text-decoration:none;font-size:13px">App Manager :8081</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <select id="cat-filter">
+          <option value="">全部分类</option>
+          <option value="recon">信息收集与网络探测</option>
+          <option value="web">Web 与 API 安全评估</option>
+          <option value="sniffing">抓包与流量分析</option>
+          <option value="crypto">密码学与认证审计</option>
+          <option value="binary">二进制分析与调试</option>
+          <option value="audit">系统审计与网络排障</option>
+        </select>
+        <input id="search-input" placeholder="搜索工具 (如 nmap / gdb / tcpdump)..." />
+        <label class="muted"><input type="checkbox" id="installed-only" /> 仅已安装</label>
+        <button onclick="loadTools()">刷新</button>
+      </div>
+      <span id="summary" class="muted"></span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="muted"><input type="checkbox" id="auth-ack" /> 我确认仅在合法授权的自测/实验环境安装和使用安全工具</label>
+      <label class="muted"><input type="checkbox" id="exec-mode" /> 真实执行包管理器安装（否则仅生成命令计划）</label>
+    </div>
+    <pre id="action-log">等待操作...</pre>
+  </section>
+
+  <main class="cards" id="tool-grid"></main>
+
+  <script>
+    async function loadTools() {
+      const params = new URLSearchParams();
+      const cat = document.getElementById('cat-filter').value;
+      const q = document.getElementById('search-input').value.trim();
+      if (cat) params.set('category', cat);
+      if (q) params.set('q', q);
+      if (document.getElementById('installed-only').checked) params.set('installed', '1');
+      const [health, data] = await Promise.all([
+        fetch('/api/health').then(r => r.json()),
+        fetch('/api/tools?' + params.toString()).then(r => r.json())
+      ]);
+      document.getElementById('summary').textContent =
+        `包管理器: ${health.package_manager.binary || '未检测到'} | 已安装 ${health.installed_tools}/${health.total_tools}`;
+      document.getElementById('tool-grid').innerHTML = data.tools.map(t => {
+        const cls = t.installed ? 'b-ok' : (t.status === 'available' ? 'b-info' : 'b-warn');
+        return `<div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>${t.name}</strong>
+            <span class="badge ${cls}">${t.status}</span>
+          </div>
+          <div class="muted">${t.category_label} · 命令: ${t.binary}</div>
+          <div style="font-size:13px">${t.description}</div>
+          <div class="muted">${t.detected_path ? '路径: ' + t.detected_path : (t.package_name ? '包名: ' + t.package_name : '当前包管理器未收录')}</div>
+          <div class="row">
+            <button onclick="installTool('${t.id}')">安装</button>
+            <button onclick="uninstallTool('${t.id}')">卸载</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+      });
+      const json = await res.json();
+      document.getElementById('action-log').textContent = JSON.stringify({status: res.status, ...json}, null, 2);
+      loadTools();
+    }
+
+    function installTool(id) {
+      postJson('/api/tools/install', {
+        id,
+        authorized: document.getElementById('auth-ack').checked,
+        execute: document.getElementById('exec-mode').checked
+      });
+    }
+    function uninstallTool(id) {
+      postJson('/api/tools/uninstall', {
+        id,
+        execute: document.getElementById('exec-mode').checked
+      });
+    }
+
+    document.getElementById('cat-filter').addEventListener('change', loadTools);
+    document.getElementById('search-input').addEventListener('input', loadTools);
+    document.getElementById('installed-only').addEventListener('change', loadTools);
+    loadTools();
+  </script>
+</body>
+</html>

@@ -30,8 +30,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 桌面环境单元测试
-        run: python3 -m unittest desktop/test_desktop.py -v
+      - name: 桌面环境与双服务端口单元测试
+        run: PYTHONPATH=. python3 -m unittest desktop/test_desktop.py desktop/test_app_manager.py toolbridge/test_toolkit.py -v
 
       - name: 编译
         run: bash tools/build/build.sh
