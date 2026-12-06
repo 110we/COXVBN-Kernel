@@ -40,11 +40,19 @@ def collect_os_info() -> dict:
         "init_conf": read_text_safe(ROOTFS_DIR / "etc" / "init.conf").strip(),
         "kernel_built": (REPO_ROOT / "kernel" / "build" / "kernel.bin").is_file(),
         "subsystems": [
-            {"name": "AArch64 Boot & MMU", "status": "verified", "detail": "4K paging, ASID, UXN"},
+            {"name": "AArch64 Boot & MMU", "status": "verified", "detail": "4K paging, ASID, UXN, EL0 PTE guard"},
             {"name": "Process & Scheduler", "status": "verified", "detail": "fork, exec, clone, COW, preempt"},
+            {"name": "M5 FDT Driver Registry", "status": "verified", "detail": "PL011, GICv2, virtio-blk via driver model"},
             {"name": "VFS & ext2 Storage", "status": "verified", "detail": "ramfs + virtio-blk ext2 rootfs"},
             {"name": "EL0 Userspace Shell", "status": "verified", "detail": "ls, cat, uname, info, help, exit"},
-            {"name": "Desktop Compositor", "status": "active", "detail": "Web window manager + live rootfs"},
+            {"name": "Desktop Compositor", "status": "active", "detail": "Port 8080: Web window manager + live rootfs"},
+            {"name": "Multi-Platform App Manager", "status": "active", "detail": "Port 8081: Linux / Windows (.exe) / Android (.apk) apps"},
+            {"name": "Security & Ops Toolkit", "status": "active", "detail": "Port 8082: Toolbridge whitelisted security/diagnostic tools"},
+        ],
+        "service_ports": [
+            {"name": "Desktop", "port": 8080, "url": "http://127.0.0.1:8080/"},
+            {"name": "App Manager", "port": 8081, "url": "http://127.0.0.1:8081/"},
+            {"name": "Security Toolkit", "port": 8082, "url": "http://127.0.0.1:8082/"},
         ],
     }
 
@@ -116,6 +124,9 @@ class DesktopHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/os-info":
             self._send_json(collect_os_info())
+            return
+        if parsed.path == "/api/services":
+            self._send_json({"services": collect_os_info()["service_ports"]})
             return
         if parsed.path == "/api/rootfs":
             qs = parse_qs(parsed.query)

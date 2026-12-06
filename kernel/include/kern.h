@@ -28,7 +28,7 @@ u64 mm_pages_total(void);
 void *mm_page_alloc(void);   /* 4K，已清零；页表/用户页都从这里出 */
 void mm_page_free(void *p);
 /* 页引用计数：COW 的地基。共享一页 = ref+1；最后一个使用者归还才回池子。 */
-void mm_page_ref(void *p);
+int  mm_page_ref(void *p);
 int  mm_page_unref(void *p);
 u64  mm_page_refcnt(void *p);
 void mm_page_set_cow(void *p, int on);
@@ -45,6 +45,7 @@ u64 *pg_template(void);
 u64 *pg_aspace_new(void);
 int pg_map_user(u64 *l1, u64 va, u64 pa, u64 attr);
 u64 pg_user_pa(u64 *l1, u64 va);
+int pg_user_access(u64 *l1, u64 va, u64 len, int write, int exec);
 void pg_activate(u64 *l1);
 int pg_selftest(void);
 
@@ -108,7 +109,7 @@ u64 *pg_aspace_clone(u64 *src);
 int pg_cow_fault(u64 far);
 u64 pg_cow_faults(void);
 void pg_cow_stats(u64 *copies, u64 *shared);
-void pg_aspace_ref(u64 *l1);
+int  pg_aspace_ref(u64 *l1);
 void pg_aspace_unref(u64 *l1);
 /* ---- 进程：fork / 僵尸 / wait / 每进程 fd 表 ---- */
 int sched_fork_from(u64 *f, u64 *child_l1, u64 ftab, const char *nm);
@@ -138,7 +139,17 @@ void syscall_dump(void);
 u64 heap_size(void);
 u64 heap_used(void);
 
-/* ---- 设备树（M5） ---- */
+#define DTB_DEVICE_MAX 48
+struct dtb_device {
+    char name[32];
+    char compatible[64];
+    u64 base;
+    u64 size;
+    u64 base2;
+    u64 size2;
+};
+
+/* ---- 设备树与设备模型（M5） ---- */
 /* 只读解析结果。ok=0 时 err 是一句能打出来的原因，
  * 调用方必须回落到编译期地址，不能拿半成品字段去访问硬件。 */
 struct dtb_info {
@@ -149,6 +160,8 @@ struct dtb_info {
     u32 version;
     u32 nodes;
     u32 props;
+    u32 device_count;
+    struct dtb_device devices[DTB_DEVICE_MAX];
     u32 addr_cells;
     u32 size_cells;
     u64 mem_base;
@@ -165,6 +178,30 @@ struct dtb_info {
 int fdt_init(u64 dtb);
 const struct dtb_info *dtb_info(void);
 void fdt_dump(void);
+
+struct device;
+struct driver {
+    const char *name;
+    const char *compatible;
+    int (*probe)(struct device *dev);
+};
+struct device {
+    char name[32];
+    char compatible[64];
+    u64 base;
+    u64 size;
+    u64 base2;
+    u64 size2;
+    const struct driver *driver;
+    void *driver_data;
+    int bound;
+};
+int device_model_init(const struct dtb_info *dt);
+int driver_register(const struct driver *drv);
+int driver_bind_all(void);
+u32 device_count(void);
+u32 device_bound_count(void);
+const struct device *device_get(u32 index);
 
 /* ---- VFS / ramfs / 设备 ---- */
 #define VFS_PATH_MAX 96

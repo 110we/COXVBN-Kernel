@@ -22,7 +22,7 @@ bundle_path = out_dir / sys.argv[3]
 with tarfile.open(bundle_path, "w:gz") as tf:
     for name in ("kernel.bin", "kernel.elf", "kernel.map"):
         tf.add(repo / "kernel" / "build" / name, arcname=f"COXVBN-OS/kernel/{name}")
-    for folder in ("system", "desktop", "env"):
+    for folder in ("system", "desktop", "toolbridge", "env"):
         src = repo / folder
         for p in sorted(src.rglob("*")):
             if "__pycache__" in p.parts:

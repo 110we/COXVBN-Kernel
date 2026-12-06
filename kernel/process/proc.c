@@ -1,9 +1,9 @@
 /* proc.c —— 进程语义：fork / exec / wait / 退出码。
  *
  * 和 Linux 的差别写在明处：
- *   - 没有写时复制（COW）：fork 直接把父进程的每一页复制一份；
+ *   - fork 使用页级 COW：父子共享只读页，首次写入时复制；
  *   - 没有真正的睡眠队列：wait 是“让出 CPU 再看一眼”，不是 wait_event；
- *   - 没有信号、没有进程组、没有会话。
+ *   - 信号只有 KILL/TERM/SEGV 默认动作，没有 handler、进程组或会话。
  * 但语义顺序是一致的：fork 子返回 0、父拿 pid；exec 换掉整个地址空间；
  * 退出进僵尸；父 wait 取 code 并收尸。
  */
@@ -40,12 +40,20 @@ int proc_fork(u64 *f)
     int pid;
 
     if (l1 == (u64 *)0 || ft == (struct filetable *)0) {
+        if (l1 != (u64 *)0) {
+            pg_aspace_unref(l1);
+        }
+        if (ft != (struct filetable *)0) {
+            kfree(ft);
+        }
         printk("[kern] proc: fork failed (mem)\n");
         return -1;
     }
     proc_name(nm, sched_pid() + 1);
     pid = sched_fork_from(f, l1, (u64)ft, nm);
     if (pid < 0) {
+        pg_aspace_unref(l1);
+        kfree(ft);
         return -1;
     }
     printk("[kern] proc: fork pid=%u ppid=%u\n", (u32)pid, (u32)sched_pid());
@@ -64,7 +72,18 @@ int proc_clone(u64 *f)
         printk("[kern] proc: clone without aspace\n");
         return -1;
     }
-    pg_aspace_ref(l1);
+    /* Clone entry must be EL0-executable; the supplied stack must be writable.
+     * Do not let an EL0 caller manufacture a thread that returns into EL1/MMIO. */
+    if (!pg_user_access(l1, f[1], 4, 0, 1) ||
+        f[3] <= USER_WIN_BASE || f[3] > USER_WIN_TOP ||
+        !pg_user_access(l1, f[3] - 1, 1, 1, 0)) {
+        printk("[kern] proc: clone invalid entry/stack\n");
+        return -1;
+    }
+    if (pg_aspace_ref(l1) < 0) {
+        printk("[kern] proc: clone address-space ref failed\n");
+        return -1;
+    }
     tid = sched_clone_thread(f, l1, sched_get_ftab(), f[1], f[2], f[3]);
     if (tid < 0) {
         pg_aspace_unref(l1);
@@ -79,6 +98,7 @@ int proc_clone(u64 *f)
 void proc_exec(u64 *f, u64 id)
 {
     u64 *l1;
+    u64 *old_l1;
     u8 *code;
     u8 *stk;
     const u8 *blob = user_exec_start;
@@ -92,10 +112,20 @@ void proc_exec(u64 *f, u64 id)
         blob = user_shell_start;
         bend = user_shell_end;
     }
+    old_l1 = sched_get_l1();
     l1 = pg_aspace_new();
     code = (u8 *)mm_page_alloc();
     stk = (u8 *)mm_page_alloc();
     if (l1 == (u64 *)0 || code == (u8 *)0 || stk == (u8 *)0) {
+        if (l1 != (u64 *)0) {
+            pg_aspace_unref(l1);
+        }
+        if (code != (u8 *)0) {
+            mm_page_free(code);
+        }
+        if (stk != (u8 *)0) {
+            mm_page_free(stk);
+        }
         printk("[kern] proc: exec failed (mem)\n");
         return;
     }
@@ -108,11 +138,17 @@ void proc_exec(u64 *f, u64 id)
     }
     if (pg_map_user(l1, USER_WIN_BASE, (u64)code, PG_USER_RX) != 0 ||
         pg_map_user(l1, USER_WIN_BASE + 0x1000, (u64)stk, PG_USER_RW) != 0) {
+        pg_aspace_unref(l1);
+        mm_page_free(code);
+        mm_page_free(stk);
         printk("[kern] proc: exec map failed\n");
         return;
     }
     sched_set_l1(l1);
     pg_activate(l1);
+    if (old_l1 != (u64 *)0 && old_l1 != l1) {
+        pg_aspace_unref(old_l1);
+    }
     for (i = 0; i < 36; i++) {
         f[i] = 0;
     }

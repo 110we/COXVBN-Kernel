@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>COXVBN-OS App Manager (:8081)</title>
+  <style>
+    :root {
+      --bg1: #0b1020; --glass: rgba(18, 25, 45, 0.88);
+      --border: rgba(120, 160, 255, 0.28); --accent: #4cc9f0; --ok: #4ade80;
+      --warn: #fbbf24; --text: #e6edf7; --muted: #93a4c3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 20% 20%, #1f4068, var(--bg1) 65%);
+      padding: 16px;
+    }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 12px 16px; background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    input, select, button {
+      background: rgba(10, 16, 32, 0.75); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 10px; border-radius: 7px; font-size: 13px;
+    }
+    button { background: rgba(76, 201, 240, 0.16); cursor: pointer; }
+    button:hover { background: rgba(76, 201, 240, 0.3); }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+    .card {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; display: inline-block; }
+    .b-ok { background: rgba(74, 222, 128, 0.18); color: var(--ok); }
+    .b-warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    .b-info { background: rgba(76, 201, 240, 0.18); color: var(--accent); }
+    .panel {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 14px;
+    }
+    pre {
+      background: rgba(0, 0, 0, 0.38); padding: 10px; border-radius: 7px;
+      overflow: auto; font-size: 12px; margin: 8px 0 0; color: #b8f2e6;
+    }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>COXVBN-OS 应用管理中心</strong>
+      <span class="muted">Port 8081 · Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN</span>
+    </div>
+    <div class="row">
+      <a href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop :8080</a>
+      <a href="http://127.0.0.1:8082/" style="color:var(--accent);text-decoration:none;font-size:13px">Toolkit :8082</a>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between">
+      <strong>跨平台运行环境探测</strong>
+      <span id="pm-info" class="muted"></span>
+    </div>
+    <div id="runtimes" class="row" style="margin-top:8px"></div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <select id="platform-filter">
+        <option value="">全部平台</option>
+        <option value="linux">Linux 应用</option>
+        <option value="desktop-win">电脑应用 (Windows .exe)</option>
+        <option value="android-apk">安卓应用 (.apk)</option>
+        <option value="coxvbn">COXVBN 内置</option>
+      </select>
+      <input id="search-input" placeholder="搜索应用名称 / 描述..." />
+      <label class="muted"><input type="checkbox" id="installed-only" /> 仅已安装</label>
+      <label class="muted"><input type="checkbox" id="exec-mode" /> 真实执行安装（否则仅生成计划）</label>
+      <button onclick="loadApps()">刷新</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <strong>登记本地应用（Linux ELF / Windows .exe / 安卓 .apk）</strong>
+    <div class="row" style="margin-top:8px">
+      <input id="reg-name" placeholder="应用名称" />
+      <select id="reg-platform">
+        <option value="linux">Linux 应用</option>
+        <option value="desktop-win">Windows 电脑应用 (.exe)</option>
+        <option value="android-apk">安卓应用 (.apk)</option>
+      </select>
+      <input id="reg-path" placeholder="本地绝对路径 (如 /path/to/app.apk)" style="min-width:280px" />
+      <button onclick="registerApp()">登记并校验</button>
+    </div>
+    <pre id="action-log">等待操作...</pre>
+  </section>
+
+  <main class="cards" id="app-grid"></main>
+
+  <script>
+    async function loadHealth() {
+      const h = await fetch('/api/health').then(r => r.json());
+      document.getElementById('pm-info').textContent =
+        `包管理器: ${h.package_manager.binary || '未检测到'} | 已安装 ${h.installed_apps}/${h.total_apps}`;
+      const rt = h.runtimes;
+      const box = document.getElementById('runtimes');
+      box.innerHTML = ['linux', 'desktop-win', 'android-apk'].map(k => {
+        const info = rt[k];
+        const cls = info.status === 'ready' ? 'b-ok' : 'b-warn';
+        return `<div class="card" style="flex:1;min-width:220px">
+          <div><strong>${k}</strong> <span class="badge ${cls}">${info.status}</span></div>
+          <div class="muted">${info.detail}</div>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadApps() {
+      const params = new URLSearchParams();
+      const plat = document.getElementById('platform-filter').value;
+      const q = document.getElementById('search-input').value.trim();
+      if (plat) params.set('platform', plat);
+      if (q) params.set('q', q);
+      if (document.getElementById('installed-only').checked) params.set('installed', '1');
+      const data = await fetch('/api/apps?' + params.toString()).then(r => r.json());
+      const grid = document.getElementById('app-grid');
+      grid.innerHTML = data.apps.map(a => {
+        const cls = a.installed ? 'b-ok' : (a.status === 'runtime_missing' ? 'b-warn' : 'b-info');
+        return `<div class="card">
+          <div class="row" style="justify-content:space-between">
+            <strong>${a.name}</strong>
+            <span class="badge ${cls}">${a.status}</span>
+          </div>
+          <div class="muted">${a.platform_label} · ${a.category}</div>
+          <div style="font-size:13px">${a.description}</div>
+          <div class="muted">${a.detected_path ? '路径: ' + a.detected_path : (a.package_name ? '包名: ' + a.package_name : '')}</div>
+          <div class="row">
+            <button onclick="installApp('${a.id}')">下载/安装</button>
+            <button onclick="launchApp('${a.id}')">启动计划</button>
+            <button onclick="uninstallApp('${a.id}')">卸载/移除</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+      });
+      const json = await res.json();
+      document.getElementById('action-log').textContent = JSON.stringify({status: res.status, ...json}, null, 2);
+      loadHealth(); loadApps();
+    }
+
+    function installApp(id) {
+      postJson('/api/apps/install', {id, execute: document.getElementById('exec-mode').checked});
+    }
+    function uninstallApp(id) {
+      postJson('/api/apps/uninstall', {id, execute: document.getElementById('exec-mode').checked});
+    }
+    function launchApp(id) {
+      postJson('/api/apps/launch', {id});
+    }
+    function registerApp() {
+      postJson('/api/apps/register', {
+        name: document.getElementById('reg-name').value,
+        platform: document.getElementById('reg-platform').value,
+        file_path: document.getElementById('reg-path').value,
+      });
+    }
+
+    document.getElementById('platform-filter').addEventListener('change', loadApps);
+    document.getElementById('search-input').addEventListener('input', loadApps);
+    document.getElementById('installed-only').addEventListener('change', loadApps);
+    loadHealth(); loadApps();
+  </script>
+</body>
+</html>

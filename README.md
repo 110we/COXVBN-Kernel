@@ -27,10 +27,15 @@
 
 ## 使用方法
 
-依赖：bash、python3（部分自检还需要 java）。
+依赖：bash、python3（部分自检还需要 java；裸机编译/运行需 AArch64 工具链与 QEMU）。
 ```bash
-make build      # 构建
-make kernel     # 编裸机内核
-make test       # 全部自检
-make test-security   # 单项：安全 / 网络 / 兼容
+make build           # 编译 Java 服务
+make kernel          # 编译 AArch64 裸机内核
+make kernel-test     # QEMU 启动并跑 P0/M5 断言
+make test            # 全部集成与安全自检
+make desktop         # 启动图形桌面 (:8080)
+make app-manager     # 启动多平台应用管理端口 (:8081: Linux / Windows .exe / Android .apk)
+make toolkit         # 启动安全与运维工具箱端口 (:8082)
+make services        # 一键同时启动 8080 / 8081 / 8082 三端口
+make desktop-test    # 运行 8080 / 8081 / 8082 单元测试
 ```

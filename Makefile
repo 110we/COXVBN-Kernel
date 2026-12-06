@@ -3,23 +3,28 @@ JAVA ?= java
 
 .PHONY: all help build test test-netos test-security test-astra test-compat \
         test-smoke test-failure kernel kernel-size kernel-test kernel-m4 \
-        os-run os-bundle desktop desktop-test env-check env-setup clean
+        os-run os-bundle desktop desktop-test app-manager toolkit services \
+        services-test env-check env-setup clean
 
 help:
 	@echo "COXVBN-Kernel & COXVBN-OS 常用目标:"
-	@echo "  make build        编译 Java 层服务"
-	@echo "  make test         运行全部 Java/Python 集成与安全自检"
-	@echo "  make kernel       编译 AArch64 裸机内核 (kernel/build/kernel.bin)"
-	@echo "  make kernel-size  显示裸机内核 ELF 各段体积"
-	@echo "  make kernel-test  在 QEMU 中启动裸机内核并执行 P0 断言"
-	@echo "  make kernel-m4    在 QEMU 中执行 M4 (EL0 init -> shell) 验收"
-	@echo "  make os-run       一键编译并在 QEMU 中启动 COXVBN-OS"
-	@echo "  make os-bundle    打包完整的 COXVBN-OS 1.0 系统发行包 (out/)"
-	@echo "  make desktop      启动 COXVBN-OS 图形化桌面界面 (http://127.0.0.1:8080)"
-	@echo "  make desktop-test 运行桌面环境单元测试"
-	@echo "  make env-check    检查本地编译与 QEMU 运行环境"
-	@echo "  make env-setup    自动安装本地编译与 QEMU 运行环境"
-	@echo "  make clean        清理构建产物"
+	@echo "  make build          编译 Java 层服务"
+	@echo "  make test           运行全部 Java/Python 集成与安全自检"
+	@echo "  make kernel         编译 AArch64 裸机内核 (kernel/build/kernel.bin)"
+	@echo "  make kernel-size    显示裸机内核 ELF 各段体积"
+	@echo "  make kernel-test    在 QEMU 中启动裸机内核并执行 P0/M5 断言"
+	@echo "  make kernel-m4      在 QEMU 中执行 M4 (EL0 init -> shell) 验收"
+	@echo "  make os-run         一键编译并在 QEMU 中启动 COXVBN-OS"
+	@echo "  make os-bundle      打包完整的 COXVBN-OS 1.0 系统发行包 (out/)"
+	@echo "  make desktop        启动图形化桌面端口 (http://127.0.0.1:8080)"
+	@echo "  make app-manager    启动多平台应用管理端口 (http://127.0.0.1:8081)"
+	@echo "  make toolkit        启动安全与渗透工具箱端口 (http://127.0.0.1:8082)"
+	@echo "  make services       一键同时启动 8080/8081/8082 三端口服务"
+	@echo "  make desktop-test   运行桌面、应用管理与工具箱单元测试"
+	@echo "  make services-test  运行 8081/8082 服务端口单元测试"
+	@echo "  make env-check      检查本地编译与 QEMU 运行环境"
+	@echo "  make env-setup      自动安装本地编译与 QEMU 运行环境"
+	@echo "  make clean          清理构建产物"
 
 all: build
 
@@ -69,8 +74,20 @@ os-bundle:
 desktop:
 	python3 desktop/server.py --port 8080
 
+app-manager:
+	python3 desktop/app_manager.py --port 8081
+
+toolkit:
+	PYTHONPATH=. python3 toolbridge/toolkit_server.py --port 8082
+
+services:
+	python3 scripts/start-services.py
+
+services-test:
+	PYTHONPATH=. python3 -m unittest desktop/test_app_manager.py toolbridge/test_toolkit.py -v
+
 desktop-test:
-	python3 -m unittest desktop/test_desktop.py -v
+	PYTHONPATH=. python3 -m unittest desktop/test_desktop.py desktop/test_app_manager.py toolbridge/test_toolkit.py -v
 
 env-check:
 	bash env/setup-env.sh --check
