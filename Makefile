@@ -3,7 +3,7 @@ JAVA ?= java
 
 .PHONY: all help build test test-netos test-security test-astra test-compat \
         test-smoke test-failure kernel kernel-size kernel-test kernel-m4 \
-        os-run desktop desktop-test env-check env-setup clean
+        os-run os-bundle desktop desktop-test env-check env-setup clean
 
 help:
 	@echo "COXVBN-Kernel & COXVBN-OS 常用目标:"
@@ -14,6 +14,7 @@ help:
 	@echo "  make kernel-test  在 QEMU 中启动裸机内核并执行 P0 断言"
 	@echo "  make kernel-m4    在 QEMU 中执行 M4 (EL0 init -> shell) 验收"
 	@echo "  make os-run       一键编译并在 QEMU 中启动 COXVBN-OS"
+	@echo "  make os-bundle    打包完整的 COXVBN-OS 1.0 系统发行包 (out/)"
 	@echo "  make desktop      启动 COXVBN-OS 图形化桌面界面 (http://127.0.0.1:8080)"
 	@echo "  make desktop-test 运行桌面环境单元测试"
 	@echo "  make env-check    检查本地编译与 QEMU 运行环境"
@@ -61,6 +62,9 @@ kernel-m4:
 
 os-run:
 	bash env/run-os.sh
+
+os-bundle:
+	bash scripts/build-release.sh
 
 desktop:
 	python3 desktop/server.py --port 8080
