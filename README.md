@@ -61,7 +61,11 @@ Kernel classification is user-confirmed: **COXVBN** (historically named `bare-ke
 
 ## Current status
 
-**Integration foundation only.** This README records the intended role and rules. No source code has yet been imported into this repository by this change, and no complete-system build or end-to-end test is claimed.
+**COXVBN-OS 1.0 完整系统原型已落地于 `COXVBN-Kernel`：**
+- **内核层**：AArch64 裸机大内核（MMU、COW、fork/exec/clone、pipe、signal、ELF、virtio-blk、ext2、VFS，QEMU P0/M4 全绿）。
+- **系统层**：`system/rootfs/` 标准 ext2 根文件系统骨架 + 增强版 EL0 交互式 Shell（`ls`/`cat`/`uname`/`info`/`help`/`exit`）。
+- **图形化桌面**：`desktop/` 零依赖桌面环境（Terminal、Files、Task & Kernel Center、Settings，`make desktop` 一键启动）。
+- **内置运行环境**：`env/`（Ubuntu 24.04 + QEMU 8.2.2 + GCC 13.3 Dockerfile、`setup-env.sh`、`run-os.sh`）与一键完整系统打包（`make os-bundle`）。
 
 ## 使用方法
 
