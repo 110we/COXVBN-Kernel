@@ -367,6 +367,15 @@ user_shell_start:
     mov w10, #'e'
     cmp w9, w10
     b.eq 7f
+    mov w10, #'h'
+    cmp w9, w10
+    b.eq 11f
+    mov w10, #'u'
+    cmp w9, w10
+    b.eq 12f
+    mov w10, #'i'
+    cmp w9, w10
+    b.eq 13f
     adr x0, 22f
     mov x8, #1
     svc #0x80
@@ -419,6 +428,37 @@ user_shell_start:
     mov x0, #0
     mov x8, #9
     svc #0x80
+11:                             /* help */
+    adr x0, 26f
+    mov x8, #1
+    svc #0x80
+    b 8f
+12:                             /* uname */
+    adr x0, 27f
+    mov x8, #1
+    svc #0x80
+    b 8f
+13:                             /* info: cat /etc/os-release */
+    adr x0, 28f
+    mov x1, #0
+    mov x8, #5
+    svc #0x80
+    mov x20, x0
+    cmp x20, #0
+    b.lt 9b
+    mov x0, x20
+    sub x1, sp, #320
+    mov x2, #256
+    mov x8, #6
+    svc #0x80
+    cmp x0, #0
+    b.le 10b
+    mov x2, x0
+    mov x0, #1
+    sub x1, sp, #320
+    mov x8, #4
+    svc #0x80
+    b 10b
 8:
     mov x19, #0
     b 1b
@@ -434,6 +474,12 @@ user_shell_start:
     .asciz "/hello.txt"
 25:
     .asciz "no file\n"
+26:
+    .asciz "COXVBN-OS shell: ls | cat | uname | info | help | exit\n"
+27:
+    .asciz "COXVBN-OS 1.0 aarch64 COXVBN-Kernel\n"
+28:
+    .asciz "/etc/os-release"
     .balign 8
 user_shell_end:
 
