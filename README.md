@@ -42,7 +42,7 @@
 
 | 端口 | 服务名称 | 默认地址 | 主要接口 |
 |---|---|---|---|
-| **8080** | 图形桌面（支持横屏 / 竖屏 / 自动） | `http://127.0.0.1:8080/` | `/`、`/api/os-info`、`/api/services`、`/api/rootfs`、`/api/shell` |
+| **8080** | 图形桌面（横/竖屏 + 自定义侧边栏工具） | `http://127.0.0.1:8080/` | `/`、`/api/os-info`、`/api/services`、`/api/sidebar`、`/api/sidebar/reset`、`/api/rootfs`、`/api/shell` |
 | **8081** | 多平台应用管理中心 | `http://127.0.0.1:8081/` | `/`、`/api/health`、`/api/runtimes`、`/api/apps`、`/api/apps/install`、`/api/apps/uninstall`、`/api/apps/register`、`/api/apps/launch` |
 | **8082** | Toolbridge 安全与运维工具箱 | `http://127.0.0.1:8082/` | `/`、`/api/health`、`/api/tools`、`/api/tools/categories`、`/api/tools/install`、`/api/tools/uninstall`、`/api/audit` |
 

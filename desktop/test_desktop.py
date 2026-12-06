@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from desktop.port_utils import bind_http_server
-from desktop.server import DesktopHandler, make_desktop_handler
+from desktop.server import DesktopHandler, SidebarStore, make_desktop_handler
 
 
 class DesktopServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), DesktopHandler)
+        cls.tmpdir = tempfile.TemporaryDirectory()
+        cls.sidebar_store = SidebarStore(Path(cls.tmpdir.name) / "sidebar.json")
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), make_desktop_handler(sidebar_store=cls.sidebar_store))
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -23,6 +27,7 @@ class DesktopServerTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
+        cls.tmpdir.cleanup()
 
     def test_index_html_served(self) -> None:
         with urlopen(f"http://127.0.0.1:{self.port}/") as resp:
@@ -32,6 +37,9 @@ class DesktopServerTests(unittest.TestCase):
             self.assertIn("setOrientation('landscape')", body)
             self.assertIn("setOrientation('portrait')", body)
             self.assertIn("orientation-portrait", body)
+            self.assertIn('id="sidebar"', body)
+            self.assertIn('id="sb-editor"', body)
+            self.assertIn("toggleSidebarPosition()", body)
 
     def test_os_info_and_rootfs_api(self) -> None:
         with urlopen(f"http://127.0.0.1:{self.port}/api/os-info") as resp:
@@ -124,6 +132,65 @@ class DesktopServerTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as ctx2:
             urlopen(req_ct)
         self.assertEqual(ctx2.exception.code, 415)
+
+    def test_customizable_sidebar_api_and_validation(self) -> None:
+        with urlopen(f"http://127.0.0.1:{self.port}/api/sidebar") as resp:
+            self.assertEqual(resp.status, 200)
+            cfg = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(cfg["position"], "left")
+            self.assertGreaterEqual(len(cfg["items"]), 4)
+
+        # Save custom right-side sidebar with custom command + https URL
+        custom_cfg = {
+            "position": "right",
+            "collapsed": True,
+            "items": [
+                {"id": "c1", "label": "系统信息", "type": "command", "target": "info", "icon": "bolt"},
+                {"id": "c2", "label": "仓库主页", "type": "url", "target": "https://github.com/110we/COXVBN-Kernel", "icon": "globe"},
+            ],
+        }
+        req_save = Request(
+            f"http://127.0.0.1:{self.port}/api/sidebar",
+            data=json.dumps(custom_cfg).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req_save) as resp:
+            saved = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(saved["position"], "right")
+            self.assertTrue(saved["collapsed"])
+            self.assertEqual(len(saved["items"]), 2)
+
+        # Reject javascript: XSS URL in sidebar item
+        bad_cfg = {
+            "position": "left",
+            "collapsed": False,
+            "items": [
+                {"id": "xss", "label": "bad", "type": "url", "target": "javascript:alert(1)", "icon": "globe"},
+            ],
+        }
+        req_bad = Request(
+            f"http://127.0.0.1:{self.port}/api/sidebar",
+            data=json.dumps(bad_cfg).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx_bad:
+            urlopen(req_bad)
+        self.assertEqual(ctx_bad.exception.code, 400)
+
+        # Reset back to defaults
+        req_reset = Request(
+            f"http://127.0.0.1:{self.port}/api/sidebar/reset",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req_reset) as resp:
+            reset_cfg = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(reset_cfg["position"], "left")
+            self.assertFalse(reset_cfg["collapsed"])
+            self.assertGreaterEqual(len(reset_cfg["items"]), 6)
 
 
 if __name__ == "__main__":

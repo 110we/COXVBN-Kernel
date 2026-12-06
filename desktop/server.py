@@ -27,6 +27,117 @@ from desktop.port_utils import (
 
 ROOTFS_DIR = REPO_ROOT / "system" / "rootfs"
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
+DEFAULT_SIDEBAR_FILE = REPO_ROOT / "out" / "sidebar_config.json"
+
+ALLOWED_SIDEBAR_TYPES = {"window", "service", "command", "url"}
+ALLOWED_SIDEBAR_ICONS = {
+    "terminal", "folder", "cpu", "settings", "apps", "shield",
+    "bolt", "globe", "wrench", "star",
+}
+ALLOWED_WINDOWS = {"win-term", "win-files", "win-tasks", "win-settings"}
+ALLOWED_SERVICES = {"app_manager", "toolkit", "desktop"}
+
+
+def default_sidebar_config() -> dict[str, Any]:
+    return {
+        "position": "left",
+        "collapsed": False,
+        "items": [
+            {"id": "sb-term", "label": "EL0 终端", "type": "window", "target": "win-term", "icon": "terminal"},
+            {"id": "sb-files", "label": "文件管理", "type": "window", "target": "win-files", "icon": "folder"},
+            {"id": "sb-tasks", "label": "内核任务中心", "type": "window", "target": "win-tasks", "icon": "cpu"},
+            {"id": "sb-settings", "label": "系统设置", "type": "window", "target": "win-settings", "icon": "settings"},
+            {"id": "sb-apps", "label": "应用管理中心", "type": "service", "target": "app_manager", "icon": "apps"},
+            {"id": "sb-toolkit", "label": "安全工具箱", "type": "service", "target": "toolkit", "icon": "shield"},
+            {"id": "sb-uname", "label": "系统版本 (uname)", "type": "command", "target": "uname", "icon": "bolt"},
+            {"id": "sb-ls-etc", "label": "查看 /etc", "type": "command", "target": "ls /etc", "icon": "wrench"},
+        ],
+    }
+
+
+def validate_sidebar_config(data: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    position = str(data.get("position", "left")).strip().lower()
+    if position not in ("left", "right"):
+        return None, "position must be 'left' or 'right'"
+    collapsed = bool(data.get("collapsed", False))
+    raw_items = data.get("items")
+    if not isinstance(raw_items, list):
+        return None, "items must be a list"
+    if len(raw_items) > 32:
+        return None, "sidebar supports at most 32 items"
+
+    cleaned: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    for idx, raw in enumerate(raw_items):
+        if not isinstance(raw, dict):
+            return None, f"item[{idx}] must be an object"
+        label = str(raw.get("label", "")).strip()[:40]
+        item_type = str(raw.get("type", "")).strip().lower()
+        target = str(raw.get("target", "")).strip()[:256]
+        icon = str(raw.get("icon", "star")).strip().lower()
+        item_id = str(raw.get("id", f"sb-{idx + 1}")).strip()[:40] or f"sb-{idx + 1}"
+
+        if not label:
+            return None, f"item[{idx}].label is required"
+        if item_type not in ALLOWED_SIDEBAR_TYPES:
+            return None, f"item[{idx}].type must be one of {sorted(ALLOWED_SIDEBAR_TYPES)}"
+        if not target:
+            return None, f"item[{idx}].target is required"
+        if icon not in ALLOWED_SIDEBAR_ICONS:
+            icon = "star"
+
+        if item_type == "window" and target not in ALLOWED_WINDOWS:
+            return None, f"item[{idx}].target must be a valid window id"
+        if item_type == "service" and target not in ALLOWED_SERVICES:
+            return None, f"item[{idx}].target must be a valid service id"
+        if item_type == "url":
+            parsed = urlparse(target)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return None, f"item[{idx}].target must be an http:// or https:// URL"
+
+        while item_id in seen_ids:
+            item_id = f"{item_id}-{idx + 1}"
+        seen_ids.add(item_id)
+        cleaned.append({
+            "id": item_id,
+            "label": label,
+            "type": item_type,
+            "target": target,
+            "icon": icon,
+        })
+
+    return {"position": position, "collapsed": collapsed, "items": cleaned}, None
+
+
+class SidebarStore:
+    def __init__(self, state_file: Path = DEFAULT_SIDEBAR_FILE) -> None:
+        self.state_file = state_file
+
+    def load(self) -> dict[str, Any]:
+        if self.state_file.is_file():
+            try:
+                raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    valid, err = validate_sidebar_config(raw)
+                    if valid is not None and err is None:
+                        return valid
+            except (OSError, json.JSONDecodeError):
+                pass
+        return default_sidebar_config()
+
+    def save(self, data: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+        valid, err = validate_sidebar_config(data)
+        if err is not None or valid is None:
+            return None, err
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(valid, ensure_ascii=False, indent=2), encoding="utf-8")
+        return valid, None
+
+    def reset(self) -> dict[str, Any]:
+        cfg = default_sidebar_config()
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        return cfg
 
 
 def safe_rootfs_path(rel_path: str) -> Path | None:
@@ -116,13 +227,17 @@ def run_shell_command(cmd_line: str) -> str:
     return f"sh: unknown command: {cmd} (try 'help')"
 
 
-def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[BaseHTTPRequestHandler]:
+def make_desktop_handler(
+    service_config: dict[str, Any] | None = None,
+    sidebar_store: SidebarStore | None = None,
+) -> type[BaseHTTPRequestHandler]:
     cfg = service_config if service_config is not None else {
         "host": "127.0.0.1",
         "desktop_port": 8080,
         "apps_port": 8081,
         "toolkit_port": 8082,
     }
+    sb_store = sidebar_store if sidebar_store is not None else SidebarStore()
 
     class _DesktopHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
@@ -156,6 +271,9 @@ def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[B
             if parsed.path == "/api/services":
                 self._send_json({"services": collect_os_info(cfg)["service_ports"]})
                 return
+            if parsed.path == "/api/sidebar":
+                self._send_json(sb_store.load())
+                return
             if parsed.path == "/api/rootfs":
                 qs = parse_qs(parsed.query)
                 if "path" in qs:
@@ -178,6 +296,24 @@ def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[B
                     return
                 output = run_shell_command(str(data.get("cmd", "")))
                 self._send_json({"output": output})
+                return
+            if parsed.path == "/api/sidebar":
+                err_status, data, err_payload = read_validated_json_post(self, max_bytes=32768)
+                if err_status is not None or data is None:
+                    self._send_json(err_payload or {"error": "bad request"}, err_status or HTTPStatus.BAD_REQUEST)
+                    return
+                saved, err = sb_store.save(data)
+                if err is not None or saved is None:
+                    self._send_json({"error": err or "invalid sidebar config"}, HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(saved)
+                return
+            if parsed.path == "/api/sidebar/reset":
+                err_status, _, err_payload = read_validated_json_post(self, max_bytes=1024)
+                if err_status is not None:
+                    self._send_json(err_payload or {"error": "bad request"}, err_status)
+                    return
+                self._send_json(sb_store.reset())
                 return
             self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
 
