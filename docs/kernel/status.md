@@ -14,36 +14,38 @@
 | 内核形态 | monolithic | 同镜像直调 | 已验证 | 调度/内存/VFS/设备/syscall 同 EL1 |
 | 特权级 | EL0 / EL1 | 同 | 已验证 | 用户程序跑在 EL0，异常回 EL1 |
 | 页表 | 4K 多级、每进程 TTBR0 | 4K，L1/L2/L3，每进程 aspace | 已验证 | `pg_activate` 切 TTBR0 |
-| 隔离 | PTE U/AP/UXN + 故障杀进程 | 同三层 | 已验证 | `insn-fault` / `data-fault` 杀线程；边界见技术债 |
-| 进程创建 | fork + COW | fork 共享页 + 引用计数 | 已验证 | `cow: parent intact` |
-| 程序装载 | execve 换 mm、加载 ELF | `SYS_EXEC_PATH` 支持 **ELF64 静态映像** + `argc/argv`；M4 的 init 走 `/bin/sh` | 部分 | 无 envp、无动态链接、镜像受 ramfs 4 KiB 上限限制 |
-| 退出/回收 | 僵尸 + wait4 | 僵尸 + `SYS_WAIT` | 已验证 | `wait pid=… code=7/-15`；wait 是让出轮询，非睡眠队列 |
+| 隔离 | PTE U/AP/UXN + 故障杀进程 | 同三层 + EL0 syscall PTE/字符串校验 | 已验证 | `insn-fault` / `data-fault` 杀线程；`u_ok` 校验读写权限、`SYS_LIST`/`SYS_PIPE` 已加固 |
+| 进程创建 | fork + COW | fork 共享页 + 引用计数 + 失败回滚 | 已验证 | `cow: parent intact`；fork/exec/exec_path/clone 失败路径均无页泄漏与 double-free |
+| 程序装载 | execve 换 mm、加载 ELF | `SYS_EXEC_PATH` 支持 **ELF64 静态映像** + `argc/argv`；M4 的 init 走 `/bin/sh` | 部分 | ELF 页已清零防信息泄漏、边界防溢出；无 envp、无动态链接、镜像受 ramfs 4 KiB 上限限制 |
+| 退出/回收 | 僵尸 + wait4 | 僵尸 + `SYS_WAIT`（阻塞唤醒） | 已验证 | `wait pid=… code=7/-15`；线程退出释放共享 fd 表与地址空间 |
 | 调度 | CFS/EEVDF、多核、就绪队列 | 100 Hz 固定片轮转、单核；**BLOCKED 状态 + 唤醒**（wait 阻塞、sleep 按 tick 唤醒） | 部分 | **无优先级/负载均衡**；仅用户态可抢占；fork/wait 压力测试通过 |
 | 抢占 | 内核可抢占 | 用户态可抢占，内核靠关中断 | 部分 | 长 syscall 拖拍 |
-| 文件 | VFS + 页缓存 + 多 FS | VFS + ramfs root + `/dev/console` + **ext2 挂载到 `/mnt`**；EL0 可 open/read、mkdir/unlink、O_CREAT | 部分 | 无页缓存、无写、无日志；ext2 仍是整文件读进内存 |
-| fd | 每进程 files_struct | 每进程 filetable | 已验证 | fork 深拷贝，clone 共享 |
-| 设备 | 驱动模型 + DT/ACPI | DTB 只读解析 + 固定注册表；PL011/GICv2/virtio-blk 已 probe/bind，timer 仍直调 | 部分 | 无动态卸载/热插拔/总线层级；phandle 与中断映射未做（M5） |
-| 网络 | TCP/IP + netfilter | 无 | 计划中 | — |
+| 文件 | VFS + 页缓存 + 多 FS | VFS + ramfs root + `/dev/console` + **ext2 只读挂载到 `/mnt`**；EL0 可 open/read、mkdir/unlink、O_CREAT | 部分 | ext2 已加 inode 与目录项边界校验；无页缓存、无写、无日志 |
+| fd | 每进程 files_struct | 每进程 filetable | 已验证 | fork 深拷贝，clone 共享，最终线程回收释放 |
+| 设备 | 驱动模型 + DT/ACPI | DTB 只读解析 + M5 固定注册表；PL011/GICv2/virtio-blk 已 probe/bind，timer 仍直调 | 部分 | FDT compatible 边界宿主机回归 + 驱动注册表宿主机单测 + QEMU CI 全绿；无热插拔与 phandle 中断映射 |
+| 网络 | TCP/IP + netfilter | 裸机内核无内置协议栈；宿主服务层提供三端口 HTTP 服务（`8080/8081/8082`） | 部分 | 裸机无 socket；宿主机服务层提供桌面/应用管理/安全工具箱端口 |
 | 信号 | 完整、可注册 handler | **用户态 handler + sigreturn**；无 handler 时走 KILL/TERM/SEGV 默认动作 | 部分 | 无信号屏蔽/排队/多信号合并 |
-| 线程 | clone(CLONE_VM) + futex/TLS | clone 共享 mm/fd | 部分 | 无 futex、无 TLS |
+| 线程 | clone(CLONE_VM) + futex/TLS | clone 共享 mm/fd + 入口/栈 EL0 PTE 校验 | 部分 | 无 futex、无 TLS |
 | SMP | 成熟 | 单核 CPU0 | 计划中 | 无 per-CPU/自旋锁/IPI |
-| 模块/安全 | LSM/namespace/cgroup | 无 | 计划中 | — |
-| 代码量 | ~30,000,000 行 | ~4,000 行 | 事实 | 差 4 个数量级 |
+| 模块/安全 | LSM/namespace/cgroup | 裸机无 LSM；Java 服务层含安全三档策略，Toolbridge 含白名单与授权审计 | 部分 | 裸机层尚未做 LSM/namespace |
+| 代码量 | ~30,000,000 行 | ~6,000 行（内核/驱动/ext2 C+ASM） | 事实 | 另有桌面、工具桥与 Java 服务层 |
 
 **结论只有一句**：标“已验证”的格子是“机制角色对得上、有断言”；
 标“部分”的是“能跑但不完整”，缺口写在同行；标“计划中”的是“没有”。
 不要把这三种读成“差不多都行”。
 
-## 路线图（M0–M5）
+## 路线图（M0–M5）与系统层标注（`v1.0.0`）
 
-| 里程碑 | 验收物 | 状态 | 现有证据 / 缺口 |
+| 里程碑 / 模块 | 验收物 | 状态 | 现有证据 / 缺口 |
 |---|---|---|---|
-| **M0 EL0 闭环** | 静态 EL0 程序 `svc` 陷入 → 表分发 → `eret` 回 EL0 | **已验证** | `hello from EL0`；write/exit 及 18 号表；UXN 越权 `insn-fault` 杀线程 |
-| **M1 每进程地址空间** | aspace 创建/销毁、切 TTBR0、fork/exec | **已验证**（exec 见差距） | `pg_aspace_clone`、COW、`cow: parent intact`；exec 只换内置 blob |
-| **M2 VFS + fd 表** | 每进程 fd、open/read/write/close、ramfs root、ext2 只读挂载点、/dev 字符设备 | **部分** | fd/ramfs/`/dev/console` 已有；ext2 只能按块读，**没有挂载点** |
-| **M3 调度器重写** | 用户进程调度、就绪队列、时间片、抢占、切换含页表 | **部分** | 切页表与时间片已有；**无就绪队列/优先级**，内核不可抢占 |
-| **M4 init + shell** | 内核加载 init，init 拉起 shell，`ls /`、`cat` 一个文件 | **已验证** | `init: up` → `sh> ls` 出 `hello.txt` → `cat` 出 `big kernel vfs works` → `wait pid=16 code=0`；边界见下 |
-| **M5 驱动模型 + DTB** | DTB 解析、驱动注册表、virtio-blk 改走模型 | **部分** | FDT 收集 compatible/reg 设备；固定容量注册表按 compatible probe/bind；PL011/GICv2/virtio-blk 已 probe/bind，virtio-blk 通过模型发现并读出 ext2。host 单测 + QEMU CI 已验证；timer 仍直调，phandle/中断映射未做 |
+| **M0 EL0 闭环** | 静态 EL0 程序 `svc` 陷入 → 表分发 → `eret` 回 EL0 | **已验证** | `hello from EL0`；write/exit 及系统调用表；UXN 越权 `insn-fault` 杀线程 |
+| **M1 每进程地址空间** | aspace 创建/销毁、切 TTBR0、fork/exec | **已验证** | `pg_aspace_clone`、COW、`cow: parent intact`、`SYS_EXEC_PATH` ELF64 加载与资源回收 |
+| **M2 VFS + fd 表** | 每进程 fd、open/read/write/close、ramfs root、ext2 只读挂载点 `/mnt`、/dev 字符设备 | **部分** | fd/ramfs/`/dev/console` + ext2 只读挂 `/mnt` 已验证；无页缓存、ext2 不可写 |
+| **M3 调度器重写** | 用户进程调度、阻塞/唤醒、时间片、抢占、切换含页表 | **部分** | 切页表、时间片与 wait/sleep 阻塞唤醒已有；**无优先级/SMP**，内核不可抢占 |
+| **M4 init + shell** | 内核加载 init，init 拉起 shell，`ls`/`cat`/`uname`/`info`/`help` | **已验证** | `make test-m4` 全绿；控制台读仍为非阻塞轮询，无作业控制 |
+| **M5 驱动模型 + DTB** | DTB 解析与边界回归、驱动注册表、PL011/GICv2/virtio-blk 改走模型 | **部分（一期已验收）** | FDT compatible 宿主机单测 + `driver_registry_test` + QEMU CI 全绿；timer 仍直调，phandle/中断映射未做 |
+| **系统桌面与三端口（`v1.0.0`）** | `:8080` 横竖屏图形桌面、`:8081` 多平台应用管理、`:8082` 安全与运维工具箱 | **已验证（跨平台桥接）** | 全部单元测试通过 CI；Windows `.exe` 依赖 `wine`/`box64`，Android `.apk` 依赖 `waydroid`/`adb`/`rish` |
+| **历史遗留标注** | `kernel/vm_page.c` | **历史遗留（未编入）** | 未被 `kernel/Makefile` 引用，且依赖不存在的 `vm_page.h`，仅供历史留档 |
 
 **M5 第一阶段已落地并通过裸机 CI**：FDT 设备节点进入固定容量注册表，PL011、GICv2 与 virtio-blk 都经 compatible 匹配和 probe/bind；PL011/GIC 的具体初始化函数仍在 `system.c`，下一步再把初始化/中断资源接口下沉到驱动层，并补 phandle/中断映射与总线层级。M4 已经跑通，但它**不是**
 “Linux 用户态”：exec 只按 id 选内置 blob，shell 只认首字母命令，
@@ -183,7 +185,7 @@ QEMU 既不给 DTB 也不设 `x0`（这正是之前 `dtb magic=0x0 BAD` 的原�
 | 地址空间隔离验证 | 只有功能性故障测试（EL0 越权→杀进程、UXN） | **没有**形式化验证、没有侧信道评估、没有 ASID 复用证明 | 与 SMP 一起做 per-ASID 与 TLB 模型 |
 | DMA 隔离 | 无 IOMMU/SMMU；virtio 描述符用物理==虚拟的静态缓冲 | 设备可写内核任意物理页；真机 cache 一致性未处理（只靠 dsb 保序） | 接入非一致性设备 / 开 SMMU 时 |
 | 文件系统 | ext2 只读，无页缓存、无写、无日志 | 不能承载运行时数据；单块大小上限 4K | 页缓存 + 可写 ext2/日志分支 |
-| 信号 | 仅 KILL/TERM/SEGV 默认动作 | 不能注册 handler，没有 sigreturn/信号栈 | 用户态信号分支 |
+| 信号 | 已支持用户态 handler + sigreturn，以及 KILL/TERM/SEGV 默认动作 | 无信号屏蔽（sigmask）、排队与多信号合并 | 后续 POSIX 信号增强分支 |
 | 调度 | 100 Hz 固定片轮转，内核不可抢占 | 无优先级/公平性/实时性承诺；长 syscall 会拖拍 | 需要时再做（不在 Non-goals 之外承诺） |
 | 驱动 | virtio-mmio legacy、PL011、GICv2 均手写轮询/最小实现 | 无错误恢复、无热插拔、无电源管理 | 按设备逐个补 |
 | 内存 | 固定页池 + 简单 slab，无 swap/回收 | 256 页池（1 MiB）；页耗尽即失败；无 OOM 策略 | 不计划 |
