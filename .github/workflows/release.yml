@@ -85,6 +85,8 @@ jobs:
 
           - **构建与端口兼容增强（v1.0.1）**：新增 \`scripts/mk-ext2-img.sh\`（自动 \`/tmp\` 暂存 + \`^ext_attr\` + 零 xattr \`debugfs\` 三级回落），彻底解决 \`hpvs_fs\` 等无 xattr 文件系统构建 ext2 镜像失败；三端口服务支持被占自动顺延空闲端口、\`Makefile\`/环境变量自定义端口与跨页动态互跳链接。
 
+          - **全面漏洞修复与图标完善（v1.0.2）**：修复内核 \`sched_sigreturn\` EL0→EL1 提权漏洞、\`sched_deliver_signal\` 用户栈越界写内核漏洞、\`sched_set_handler\` 数组越界/拦截 \`SIGKILL\` 漏洞及 \`vfs_write\` 64 位整数回绕与 \`T_EXT2\` 释放标记；清理未编译历史文件 \`kernel/vm_page.c\`；Web 三端口补齐跨站 CSRF 校验、全页 XSS 转义、安全响应头、流式 SHA-256 防大文件 OOM，并全面加入 COXVBN-OS SVG 品牌 Logo、Favicon 与功能/平台/分类矢量图标。
+
           ### 快速启动
           \`\`\`bash
           tar -xzf COXVBN-OS-${VER}-aarch64-bundle.tar.gz

@@ -1,8 +1,8 @@
-# COXVBN-Kernel / COXVBN-OS (`v1.0.1`)
+# COXVBN-Kernel / COXVBN-OS (`v1.0.2`)
 
-本仓库用于维护 **COXVBN** AArch64 裸机主内核与 **COXVBN-OS 1.0** 完整系统环境（含系统 rootfs、横竖屏图形桌面、多平台应用管理中心、Toolbridge 安全与运维工具箱及自动化 CI/发行链路）。
+本仓库用于维护 **COXVBN** AArch64 裸机主内核与 **COXVBN-OS 1.0** 完整系统环境（含系统 rootfs、横竖屏图形桌面、多平台应用管理中心、Toolbridge 安全与运维工具箱、矢量图标体系及自动化 CI/发行链路）。
 
-- **最新正式发行版**：[`v1.0.1`](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.1)（含完整系统包 `COXVBN-OS-1.0.1-aarch64-bundle.tar.gz`、裸机镜像 `kernel.bin` / `kernel.elf` 与 `SHA256SUMS.txt`）
+- **最新正式发行版**：[`v1.0.2`](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.2)（含完整系统包 `COXVBN-OS-1.0.2-aarch64-bundle.tar.gz`、裸机镜像 `kernel.bin` / `kernel.elf` 与 `SHA256SUMS.txt`）
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 模块 / 路径 | 职责说明 | 当前状态 | 边界与备注 |
 |---|---|---|---|
-| `kernel/` | AArch64 裸机大内核（Boot、异常、4K MMU/COW、页/slab 分配、fork/exec/ELF64/clone、信号、VFS、syscall） | **已验证** | 单核 CPU0、256 页静态池、EL0 PTE 与 `u_str` 指针校验；含未编译历史文件 `kernel/vm_page.c` |
+| `kernel/` | AArch64 裸机大内核（Boot、异常、4K MMU/COW、页/slab 分配、fork/exec/ELF64/clone、信号、VFS、syscall） | **已验证** | 单核 CPU0、256 页静态池；已加固 `sigreturn` EL0t 防提权、信号栈写边界、VFS 防回绕与 EL0 PTE/`u_str` 校验 |
 | `drivers/` | FDT/DTB 只读解析（`bus/fdt.c`）、M5 驱动注册表（`core/driver_model.c`）、`virtio-blk` 块驱动 | **部分（M5 已验收）** | PL011/GICv2/virtio-blk 经注册表绑定；`display/gpu/input/network/usb` 仍为占位目录 |
 | `filesystems/` | ramfs（可写，在 `kernel/vfs/`）+ ext2 只读挂载 `/mnt`（`filesystems/ext2/ext2.c`） | **部分** | ext2 只读、无页缓存与日志；`devfs/fat/ramfs` 独立目录为占位 |
 | `userspace/` | EL0 init/shell 镜像与静态 ELF64 示例（`programs/hello_elf.S`、`runtime/user_blob.S`） | **已验证（M4）** | 内置极简 EL0 环境，非 Linux glibc ABI |

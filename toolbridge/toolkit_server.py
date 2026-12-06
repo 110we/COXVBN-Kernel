@@ -23,7 +23,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from desktop.app_manager import detect_package_manager
-from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
+from desktop.port_utils import (
+    bind_http_server,
+    build_service_ports,
+    env_host,
+    env_port,
+    read_validated_json_post,
+    send_security_headers,
+    serve_logo_asset,
+)
 from toolbridge.catalog import TOOL_BY_ID, TOOL_CATALOG, TOOL_CATEGORIES
 
 UI_TOOLKIT = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -240,32 +248,23 @@ def make_toolkit_handler(
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            send_security_headers(self, is_api=True)
             self.end_headers()
             self.wfile.write(body)
-
-        def _read_json(self) -> dict[str, Any] | None:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                return None
-            if length < 0:
-                return None
-            raw = self.rfile.read(min(length, 65536))
-            try:
-                data = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                return None
-            return data if isinstance(data, dict) else None
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+
+            if serve_logo_asset(self, parsed.path):
+                return
 
             if parsed.path in ("/", "/index.html"):
                 html = UI_TOOLKIT.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
+                send_security_headers(self, is_api=False)
                 self.end_headers()
                 self.wfile.write(html)
                 return
@@ -312,9 +311,9 @@ def make_toolkit_handler(
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
-            data = self._read_json()
-            if data is None:
-                self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+            err_status, data, err_payload = read_validated_json_post(self)
+            if err_status is not None or data is None:
+                self._send_json(err_payload or {"error": "invalid request"}, err_status or HTTPStatus.BAD_REQUEST)
                 return
 
             if parsed.path == "/api/tools/install":

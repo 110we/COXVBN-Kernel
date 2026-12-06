@@ -15,7 +15,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
+from desktop.port_utils import (
+    bind_http_server,
+    build_service_ports,
+    env_host,
+    env_port,
+    read_validated_json_post,
+    send_security_headers,
+    serve_logo_asset,
+)
 
 ROOTFS_DIR = REPO_ROOT / "system" / "rootfs"
 UI_INDEX = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -125,16 +133,20 @@ def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[B
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            send_security_headers(self, is_api=True)
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if serve_logo_asset(self, parsed.path):
+                return
             if parsed.path in ("/", "/index.html"):
                 html = UI_INDEX.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
+                send_security_headers(self, is_api=False)
                 self.end_headers()
                 self.wfile.write(html)
                 return
@@ -160,16 +172,9 @@ def make_desktop_handler(service_config: dict[str, Any] | None = None) -> type[B
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path == "/api/shell":
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                except ValueError:
-                    self._send_json({"error": "invalid content-length"}, HTTPStatus.BAD_REQUEST)
-                    return
-                raw = self.rfile.read(max(0, min(length, 4096)))
-                try:
-                    data = json.loads(raw.decode("utf-8") or "{}")
-                except json.JSONDecodeError:
-                    self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+                err_status, data, err_payload = read_validated_json_post(self, max_bytes=4096)
+                if err_status is not None or data is None:
+                    self._send_json(err_payload or {"error": "bad request"}, err_status or HTTPStatus.BAD_REQUEST)
                     return
                 output = run_shell_command(str(data.get("cmd", "")))
                 self._send_json({"output": output})

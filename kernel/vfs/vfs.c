@@ -513,6 +513,7 @@ i64 vfs_read(int fd, void *buf, u64 n)
         f->ino->data = mem;
         f->ino->size = (u64)got;
         f->ino->cap = 4096;
+        f->ino->page_backed = 1;
     }
 
     if (fd < 0 || fd >= MAX_FD || !fds[fd].used || n == 0) {
@@ -590,8 +591,8 @@ i64 vfs_write(int fd, const void *buf, u64 n)
     if (f->ino->type != T_FILE) {
         return -1;
     }
-    if (f->off + n > RAMFS_FILE_MAX) {
-        return -1; /* ramfs 单文件上限，见 RAMFS_FILE_MAX */
+    if (f->off > RAMFS_FILE_MAX || n > RAMFS_FILE_MAX - f->off) {
+        return -1; /* ramfs 单文件上限，防 64 位长度加法回绕 */
     }
     if (f->off + n > f->ino->cap) {
         u64 ncap = RAMFS_FILE_MAX;

@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from desktop.port_utils import bind_http_server
@@ -89,6 +90,40 @@ class DesktopServerTests(unittest.TestCase):
                 srv.server_close()
         finally:
             blocker.server_close()
+
+    def test_logo_icon_and_security_headers_and_csrf_guard(self) -> None:
+        with urlopen(f"http://127.0.0.1:{self.port}/assets/coxvbn-logo.svg") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("image/svg+xml", resp.headers.get("Content-Type", ""))
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+            self.assertIn("<svg", resp.read().decode("utf-8"))
+
+        with urlopen(f"http://127.0.0.1:{self.port}/favicon.ico") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("<svg", resp.read().decode("utf-8"))
+
+        # Reject cross-origin CSRF POST
+        req_csrf = Request(
+            f"http://127.0.0.1:{self.port}/api/shell",
+            data=json.dumps({"cmd": "uname"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(req_csrf)
+        self.assertEqual(ctx.exception.code, 403)
+
+        # Reject non-JSON Content-Type POST (blocks simple form CSRF)
+        req_ct = Request(
+            f"http://127.0.0.1:{self.port}/api/shell",
+            data=b'{"cmd":"uname"}',
+            headers={"Content-Type": "text/plain"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx2:
+            urlopen(req_ct)
+        self.assertEqual(ctx2.exception.code, 415)
 
 
 if __name__ == "__main__":

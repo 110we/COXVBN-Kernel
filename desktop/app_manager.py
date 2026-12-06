@@ -31,7 +31,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from desktop.port_utils import bind_http_server, build_service_ports, env_host, env_port
+from desktop.port_utils import (
+    bind_http_server,
+    build_service_ports,
+    env_host,
+    env_port,
+    read_validated_json_post,
+    send_security_headers,
+    serve_logo_asset,
+)
 
 UI_APPS = Path(__file__).resolve().parent / "ui" / "apps.html"
 DEFAULT_STATE_FILE = REPO_ROOT / "out" / "app_manager_state.json"
@@ -378,6 +386,21 @@ def detect_runtimes() -> dict[str, Any]:
     }
 
 
+def _sha256_file(path: Path) -> str:
+    """Compute SHA-256 in 64 KiB chunks to avoid loading huge binaries into RAM."""
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+MAX_APK_ENTRIES = 50000
+
+
 def inspect_apk_file(path: Path) -> dict[str, Any]:
     """Inspect a local .apk archive using stdlib zipfile (no external tools required)."""
     info: dict[str, Any] = {
@@ -390,6 +413,9 @@ def inspect_apk_file(path: Path) -> dict[str, Any]:
     try:
         with zipfile.ZipFile(path, "r") as zf:
             names = zf.namelist()
+            if len(names) > MAX_APK_ENTRIES:
+                info["error"] = f"too many zip entries ({len(names)} > {MAX_APK_ENTRIES})"
+                return info
             info["entries"] = len(names)
             info["has_manifest"] = "AndroidManifest.xml" in names
             info["has_dex"] = any(n.endswith(".dex") for n in names)
@@ -640,7 +666,7 @@ class AppManagerStore:
         if not target.is_file():
             return HTTPStatus.NOT_FOUND, {"error": f"file not found: {target}"}
 
-        sha256 = hashlib.sha256(target.read_bytes()).hexdigest()
+        sha256 = _sha256_file(target)
         meta: dict[str, Any] = {
             "size_bytes": target.stat().st_size,
             "sha256": sha256,
@@ -762,32 +788,23 @@ def make_app_manager_handler(
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            send_security_headers(self, is_api=True)
             self.end_headers()
             self.wfile.write(body)
-
-        def _read_json(self) -> dict[str, Any] | None:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                return None
-            if length < 0:
-                return None
-            raw = self.rfile.read(min(length, 65536))
-            try:
-                data = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
-                return None
-            return data if isinstance(data, dict) else None
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
+
+            if serve_logo_asset(self, parsed.path):
+                return
 
             if parsed.path in ("/", "/index.html"):
                 html = UI_APPS.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(html)))
+                send_security_headers(self, is_api=False)
                 self.end_headers()
                 self.wfile.write(html)
                 return
@@ -840,9 +857,9 @@ def make_app_manager_handler(
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
-            data = self._read_json()
-            if data is None:
-                self._send_json({"error": "invalid json"}, HTTPStatus.BAD_REQUEST)
+            err_status, data, err_payload = read_validated_json_post(self)
+            if err_status is not None or data is None:
+                self._send_json(err_payload or {"error": "invalid request"}, err_status or HTTPStatus.BAD_REQUEST)
                 return
 
             if parsed.path == "/api/apps/install":

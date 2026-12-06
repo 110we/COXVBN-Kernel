@@ -44,8 +44,7 @@
 | **M3 调度器重写** | 用户进程调度、阻塞/唤醒、时间片、抢占、切换含页表 | **部分** | 切页表、时间片与 wait/sleep 阻塞唤醒已有；**无优先级/SMP**，内核不可抢占 |
 | **M4 init + shell** | 内核加载 init，init 拉起 shell，`ls`/`cat`/`uname`/`info`/`help` | **已验证** | `make test-m4` 全绿；控制台读仍为非阻塞轮询，无作业控制 |
 | **M5 驱动模型 + DTB** | DTB 解析与边界回归、驱动注册表、PL011/GICv2/virtio-blk 改走模型 | **部分（一期已验收）** | FDT compatible 宿主机单测 + `driver_registry_test` + QEMU CI 全绿；timer 仍直调，phandle/中断映射未做 |
-| **系统桌面与三端口（`v1.0.0`）** | `:8080` 横竖屏图形桌面、`:8081` 多平台应用管理、`:8082` 安全与运维工具箱 | **已验证（跨平台桥接）** | 全部单元测试通过 CI；Windows `.exe` 依赖 `wine`/`box64`，Android `.apk` 依赖 `waydroid`/`adb`/`rish` |
-| **历史遗留标注** | `kernel/vm_page.c` | **历史遗留（未编入）** | 未被 `kernel/Makefile` 引用，且依赖不存在的 `vm_page.h`，仅供历史留档 |
+| **系统桌面与三端口（`v1.0.2`）** | `:8080` 横竖屏图形桌面、`:8081` 多平台应用管理、`:8082` 安全与运维工具箱 + 矢量图标体系 | **已验证（跨平台桥接）** | 全部单元测试通过 CI；已补齐 CSRF Origin/Content-Type 校验、安全响应头、全页 XSS 转义、流式 SHA-256 与 COXVBN-OS SVG 图标 |
 
 **M5 第一阶段已落地并通过裸机 CI**：FDT 设备节点进入固定容量注册表，PL011、GICv2 与 virtio-blk 都经 compatible 匹配和 probe/bind；PL011/GIC 的具体初始化函数仍在 `system.c`，下一步再把初始化/中断资源接口下沉到驱动层，并补 phandle/中断映射与总线层级。M4 已经跑通，但它**不是**
 “Linux 用户态”：exec 只按 id 选内置 blob，shell 只认首字母命令，

@@ -2,8 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>COXVBN-OS App Manager (:8081)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>COXVBN-OS App Manager</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/coxvbn-logo.svg" />
   <style>
     :root {
       --bg1: #0b1020; --glass: rgba(18, 25, 45, 0.88);
@@ -15,21 +16,24 @@
       margin: 0; min-height: 100vh; color: var(--text);
       font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
       background: radial-gradient(circle at 20% 20%, #1f4068, var(--bg1) 65%);
-      padding: 16px;
+      padding: 14px;
     }
-    header {
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 12px 16px; background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
-      margin-bottom: 14px;
+    .ico { width: 15px; height: 15px; flex: 0 0 auto; vertical-align: middle; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; }
+    .brand-logo { width: 26px; height: 26px; border-radius: 7px; }
+    header, .panel {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 14px;
     }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     input, select, button {
       background: rgba(10, 16, 32, 0.75); color: var(--text); border: 1px solid var(--border);
       padding: 7px 10px; border-radius: 7px; font-size: 13px;
     }
-    button { background: rgba(76, 201, 240, 0.16); cursor: pointer; }
+    button { background: rgba(76, 201, 240, 0.16); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
     button:hover { background: rgba(76, 201, 240, 0.3); }
-    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
     .card {
       background: var(--glass); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
       display: flex; flex-direction: column; gap: 8px;
@@ -38,26 +42,27 @@
     .b-ok { background: rgba(74, 222, 128, 0.18); color: var(--ok); }
     .b-warn { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
     .b-info { background: rgba(76, 201, 240, 0.18); color: var(--accent); }
-    .panel {
-      background: var(--glass); border: 1px solid var(--border); border-radius: 10px;
-      padding: 12px 14px; margin-bottom: 14px;
-    }
     pre {
       background: rgba(0, 0, 0, 0.38); padding: 10px; border-radius: 7px;
       overflow: auto; font-size: 12px; margin: 8px 0 0; color: #b8f2e6;
     }
     .muted { color: var(--muted); font-size: 12px; }
+    .nav-link { color: var(--accent); text-decoration: none; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; }
+    @media (orientation: portrait) { .cards { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <strong>COXVBN-OS 应用管理中心</strong>
-      <span id="port-subtitle" class="muted">Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN</span>
+    <div class="brand">
+      <img class="brand-logo" src="/assets/coxvbn-logo.svg" alt="COXVBN-OS" />
+      <div>
+        <strong>COXVBN-OS 应用管理中心</strong>
+        <div id="port-subtitle" class="muted">Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN</div>
+      </div>
     </div>
     <div class="row">
-      <a id="link-desktop" href="http://127.0.0.1:8080/" style="color:var(--accent);text-decoration:none;font-size:13px">Desktop</a>
-      <a id="link-toolkit" href="http://127.0.0.1:8082/" style="color:var(--accent);text-decoration:none;font-size:13px">Toolkit</a>
+      <a id="link-desktop" class="nav-link" href="http://127.0.0.1:8080/">Desktop</a>
+      <a id="link-toolkit" class="nav-link" href="http://127.0.0.1:8082/">Toolkit</a>
     </div>
   </header>
 
@@ -94,7 +99,7 @@
         <option value="desktop-win">Windows 电脑应用 (.exe)</option>
         <option value="android-apk">安卓应用 (.apk)</option>
       </select>
-      <input id="reg-path" placeholder="本地绝对路径 (如 /path/to/app.apk)" style="min-width:280px" />
+      <input id="reg-path" placeholder="本地绝对路径 (如 /path/to/app.apk)" style="flex:1;min-width:220px" />
       <button onclick="registerApp()">登记并校验</button>
     </div>
     <pre id="action-log">等待操作...</pre>
@@ -103,14 +108,27 @@
   <main class="cards" id="app-grid"></main>
 
   <script>
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    const PLATFORM_ICONS = {
+      'linux': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+      'desktop-win': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>',
+      'android-apk': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a3e635" stroke-width="2"><rect x="6" y="8" width="12" height="11" rx="2"/><path d="M8 8a4 4 0 0 1 8 0M9 4l1.5 2M15 4l-1.5 2"/></svg>',
+      'coxvbn': '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/></svg>'
+    };
+
     async function loadHealth() {
       const h = await fetch('/api/health').then(r => r.json());
       if (Array.isArray(h.services)) {
         const host = window.location.hostname || '127.0.0.1';
         const proto = window.location.protocol;
         const map = Object.fromEntries(h.services.map(s => [s.id, s.port]));
-        if (map.apps_port || map.app_manager) {
-          const p = map.app_manager || h.port;
+        const p = map.app_manager || h.port;
+        if (p) {
           document.getElementById('port-subtitle').textContent = `Port ${p} · Linux / 电脑应用 (.exe) / 安卓 APK / COXVBN`;
         }
         if (map.desktop) {
@@ -132,8 +150,8 @@
         const info = rt[k];
         const cls = info.status === 'ready' ? 'b-ok' : 'b-warn';
         return `<div class="card" style="flex:1;min-width:220px">
-          <div><strong>${k}</strong> <span class="badge ${cls}">${info.status}</span></div>
-          <div class="muted">${info.detail}</div>
+          <div class="row">${PLATFORM_ICONS[k] || ''}<strong>${escapeHtml(k)}</strong> <span class="badge ${cls}">${escapeHtml(info.status)}</span></div>
+          <div class="muted">${escapeHtml(info.detail)}</div>
         </div>`;
       }).join('');
     }
@@ -147,23 +165,31 @@
       if (document.getElementById('installed-only').checked) params.set('installed', '1');
       const data = await fetch('/api/apps?' + params.toString()).then(r => r.json());
       const grid = document.getElementById('app-grid');
-      grid.innerHTML = data.apps.map(a => {
+      grid.innerHTML = '';
+      data.apps.forEach(a => {
         const cls = a.installed ? 'b-ok' : (a.status === 'runtime_missing' ? 'b-warn' : 'b-info');
-        return `<div class="card">
+        const card = document.createElement('div');
+        card.className = 'card';
+        const icon = PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.coxvbn;
+        const pathLine = a.detected_path ? `路径: ${a.detected_path}` : (a.package_name ? `包名: ${a.package_name}` : '');
+        card.innerHTML = `
           <div class="row" style="justify-content:space-between">
-            <strong>${a.name}</strong>
-            <span class="badge ${cls}">${a.status}</span>
+            <span class="row" style="gap:6px">${icon}<strong>${escapeHtml(a.name)}</strong></span>
+            <span class="badge ${cls}">${escapeHtml(a.status)}</span>
           </div>
-          <div class="muted">${a.platform_label} · ${a.category}</div>
-          <div style="font-size:13px">${a.description}</div>
-          <div class="muted">${a.detected_path ? '路径: ' + a.detected_path : (a.package_name ? '包名: ' + a.package_name : '')}</div>
+          <div class="muted">${escapeHtml(a.platform_label)} · ${escapeHtml(a.category)}</div>
+          <div style="font-size:13px">${escapeHtml(a.description)}</div>
+          <div class="muted">${escapeHtml(pathLine)}</div>
           <div class="row">
-            <button onclick="installApp('${a.id}')">下载/安装</button>
-            <button onclick="launchApp('${a.id}')">启动计划</button>
-            <button onclick="uninstallApp('${a.id}')">卸载/移除</button>
-          </div>
-        </div>`;
-      }).join('');
+            <button data-act="install">下载/安装</button>
+            <button data-act="launch">启动计划</button>
+            <button data-act="uninstall">卸载/移除</button>
+          </div>`;
+        card.querySelector('[data-act="install"]').addEventListener('click', () => installApp(a.id));
+        card.querySelector('[data-act="launch"]').addEventListener('click', () => launchApp(a.id));
+        card.querySelector('[data-act="uninstall"]').addEventListener('click', () => uninstallApp(a.id));
+        grid.appendChild(card);
+      });
     }
 
     async function postJson(url, body) {

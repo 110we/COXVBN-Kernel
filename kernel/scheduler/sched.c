@@ -478,7 +478,10 @@ void sched_clear_signal(int sig)
 
 int sched_set_handler(int sig, u64 fn)
 {
-    if (cur == (tcb_t *)0 || sig <= 0 || sig > 32) {
+    if (cur == (tcb_t *)0 || sig <= 0 || sig >= 32 || sig == SIGKILL) {
+        return -1;
+    }
+    if (fn != 0 && cur->l1 != (u64 *)0 && !pg_user_access(cur->l1, fn, 4, 0, 1)) {
         return -1;
     }
     cur->sig_handler[sig] = fn;
@@ -491,7 +494,7 @@ int sched_has_handler(int sig)
 }
 
 /* 把“当前 trap frame”铺到用户栈上，改 frame 去跑 handler。
- * 返回 1 = 已投递；0 = 没有 handler（交给默认动作）。 */
+ * 返回 1 = 已投递；0 = 没有 handler 或用户栈不可写（交给默认动作）。 */
 int sched_deliver_signal(u64 *f, int sig)
 {
     u64 *fr;
@@ -499,11 +502,15 @@ int sched_deliver_signal(u64 *f, int sig)
     u64 new_sp;
     int i;
 
-    if (cur == (tcb_t *)0 || sig <= 0 || sig > 32) {
+    if (cur == (tcb_t *)0 || cur->l1 == (u64 *)0 ||
+        sig <= 0 || sig >= 32 || sig == SIGKILL) {
         return 0;
     }
     handler = cur->sig_handler[sig];
-    if (handler == 0) {
+    if (handler == 0 || !pg_user_access(cur->l1, handler, 4, 0, 1)) {
+        return 0;
+    }
+    if (f[34] < USER_WIN_BASE + 320UL || f[34] > USER_WIN_TOP) {
         return 0;
     }
     new_sp = (f[34] - 320UL) & ~15UL;
@@ -511,6 +518,9 @@ int sched_deliver_signal(u64 *f, int sig)
      * 先把它拆成私有页（非 COW 页调用会返回 -1，忽略即可）。 */
     (void)pg_cow_fault(new_sp);
     (void)pg_cow_fault(new_sp + 288UL);
+    if (!pg_user_access(cur->l1, new_sp, 37UL * sizeof(u64), 1, 0)) {
+        return 0;
+    }
     fr = (u64 *)new_sp;
     for (i = 0; i < 36; i++) {
         fr[i] = f[i];
@@ -524,18 +534,33 @@ int sched_deliver_signal(u64 *f, int sig)
     return 1;
 }
 
-/* sigreturn：从用户栈上的 sigframe 恢复现场。 */
+/* sigreturn：从用户栈上的 sigframe 恢复现场（强制保持 EL0t，防提权）。 */
 int sched_sigreturn(u64 *f)
 {
-    u64 *fr = (u64 *)f[34];
+    u64 sp = f[34];
+    u64 *fr;
     int i;
 
+    if (cur == (tcb_t *)0 || cur->l1 == (u64 *)0) {
+        return -1;
+    }
+    if ((sp & 7UL) != 0 || sp < USER_WIN_BASE ||
+        sp > USER_WIN_TOP - 37UL * sizeof(u64) ||
+        !pg_user_access(cur->l1, sp, 37UL * sizeof(u64), 0, 0)) {
+        return -1;
+    }
+    fr = (u64 *)sp;
     if (fr[36] != 0x5a5a5a5a5a5a5a5aUL) {
+        return -1;
+    }
+    if (!pg_user_access(cur->l1, fr[32], 4, 0, 1)) {
         return -1;
     }
     for (i = 0; i < 36; i++) {
         f[i] = fr[i];
     }
+    /* 只保留 NZCV 条件标志位，强制 M[3:0]=EL0t 且不屏蔽中断，杜绝 EL0->EL1 提权。 */
+    f[33] &= 0xF0000000UL;
     return 0;
 }
 

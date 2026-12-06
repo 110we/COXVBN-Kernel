@@ -4,10 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>COXVBN-OS 1.0 Desktop</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/coxvbn-logo.svg" />
   <style>
     :root {
       --bg1: #0b1020; --bg2: #162447; --glass: rgba(18, 25, 45, 0.88);
-      --border: rgba(120, 160, 255, 0.28); --accent: #4cc9f0; --text: #e6edf7; --muted: #93a4c3;
+      --border: rgba(120, 160, 255, 0.28); --accent: #4cc9f0; --ok: #4ade80;
+      --text: #e6edf7; --muted: #93a4c3;
     }
     * { box-sizing: border-box; }
     body {
@@ -16,10 +18,13 @@
       background: radial-gradient(circle at 20% 20%, #1f4068, var(--bg1) 65%);
       display: flex; flex-direction: column;
     }
+    .ico { width: 15px; height: 15px; flex: 0 0 auto; vertical-align: middle; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; }
+    .brand-logo { width: 22px; height: 22px; border-radius: 6px; }
     .topbar {
-      min-height: 40px; padding: 6px 12px; display: flex; flex-wrap: wrap;
+      min-height: 42px; padding: 6px 12px; display: flex; flex-wrap: wrap;
       align-items: center; justify-content: space-between; gap: 8px;
-      background: rgba(8, 12, 24, 0.88); border-bottom: 1px solid var(--border); font-size: 13px;
+      background: rgba(8, 12, 24, 0.9); border-bottom: 1px solid var(--border); font-size: 13px;
     }
     .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .orient-group {
@@ -29,10 +34,10 @@
     .orient-btn {
       border: 0; border-radius: 0; padding: 4px 9px; font-size: 11px;
       background: transparent; color: var(--muted); cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px;
     }
     .orient-btn.active { background: rgba(76, 201, 240, 0.28); color: var(--text); font-weight: 600; }
 
-    /* 横屏模式（默认多窗口网格） */
     .workspace {
       flex: 1; position: relative; padding: 14px; display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; overflow: auto;
@@ -48,6 +53,7 @@
       padding: 8px 12px; border-bottom: 1px solid var(--border); display: flex;
       justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px;
     }
+    .win-title { display: inline-flex; align-items: center; gap: 7px; }
     .win-body { padding: 10px 12px; flex: 1; overflow: auto; font-size: 13px; }
     .term-out {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
@@ -59,7 +65,7 @@
       color: var(--text); padding: 7px 8px; border-radius: 6px; outline: none; font-family: monospace;
     }
     .file-item {
-      padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between;
+      padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
     .file-item:hover { background: rgba(76, 201, 240, 0.14); }
     pre {
@@ -67,59 +73,55 @@
       font-family: ui-monospace, monospace; font-size: 12px; margin: 8px 0 0;
     }
     .badge { padding: 2px 7px; border-radius: 99px; font-size: 11px; background: rgba(76,201,240,0.2); color: var(--accent); }
+    .badge-ok { background: rgba(74, 222, 128, 0.18); color: var(--ok); }
     .dock {
-      min-height: 52px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+      min-height: 54px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
       display: flex; justify-content: center; align-items: center; gap: 8px;
       background: rgba(8, 12, 24, 0.92); border-top: 1px solid var(--border);
       overflow-x: auto; -webkit-overflow-scrolling: touch;
     }
     button {
       background: rgba(76, 201, 240, 0.16); color: var(--text); border: 1px solid var(--border);
-      padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 12px; white-space: nowrap;
+      padding: 6px 11px; border-radius: 8px; cursor: pointer; font-size: 12px; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 6px;
     }
     button:hover { background: rgba(76, 201, 240, 0.3); }
     button.dock-active { background: rgba(76, 201, 240, 0.34); border-color: var(--accent); }
     .sub-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
 
-    /* 竖屏模式：单栏触控沉浸布局，切换底部 Dock 即切换焦点窗口 */
     body.orientation-portrait .workspace {
-      grid-template-columns: 1fr;
-      padding: 10px;
-      gap: 10px;
+      grid-template-columns: 1fr; padding: 10px; gap: 10px;
     }
-    body.orientation-portrait .win {
-      min-height: calc(100dvh - 122px);
-    }
-    body.orientation-portrait .dock {
-      justify-content: flex-start;
-    }
-    body.orientation-portrait .dock button {
-      padding: 8px 12px;
-      font-size: 13px;
-    }
+    body.orientation-portrait .win { min-height: calc(100dvh - 124px); }
+    body.orientation-portrait .dock { justify-content: flex-start; }
+    body.orientation-portrait .dock button { padding: 8px 12px; font-size: 13px; }
+    body.orientation-landscape .workspace { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 
-    /* 横屏窄屏容错 */
-    body.orientation-landscape .workspace {
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-    }
-
-    @media (max-width: 720px) {
-      .brand-sub { display: none; }
-    }
+    @media (max-width: 720px) { .brand-sub { display: none; } }
   </style>
 </head>
 <body class="orientation-landscape" data-orientation-pref="auto">
   <div class="topbar">
-    <div>
+    <div class="brand">
+      <img class="brand-logo" src="/assets/coxvbn-logo.svg" alt="COXVBN-OS" />
       <strong>COXVBN-OS 1.0</strong>
       <span class="brand-sub" style="color:var(--muted)">AArch64 Desktop</span>
       <span class="badge" id="orient-badge">横屏</span>
     </div>
     <div class="topbar-right">
       <div class="orient-group" role="group" aria-label="屏幕方向切换">
-        <button class="orient-btn active" data-orient="auto" onclick="setOrientation('auto')">自动</button>
-        <button class="orient-btn" data-orient="landscape" onclick="setOrientation('landscape')">横屏</button>
-        <button class="orient-btn" data-orient="portrait" onclick="setOrientation('portrait')">竖屏</button>
+        <button class="orient-btn active" data-orient="auto" onclick="setOrientation('auto')">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          自动
+        </button>
+        <button class="orient-btn" data-orient="landscape" onclick="setOrientation('landscape')">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/></svg>
+          横屏
+        </button>
+        <button class="orient-btn" data-orient="portrait" onclick="setOrientation('portrait')">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/></svg>
+          竖屏
+        </button>
       </div>
       <div id="clock" style="color:var(--muted)"></div>
     </div>
@@ -127,7 +129,13 @@
 
   <div class="workspace">
     <section class="win" id="win-term">
-      <div class="win-head"><span>Terminal (EL0 Shell)</span><button onclick="toggleWin('win-term')">×</button></div>
+      <div class="win-head">
+        <span class="win-title">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4cc9f0" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          Terminal (EL0 Shell)
+        </span>
+        <button onclick="toggleWin('win-term')">×</button>
+      </div>
       <div class="win-body">
         <div class="term-out" id="term-out">COXVBN-OS 1.0 Desktop Shell. Type 'help' to list commands.</div>
         <div class="term-row">
@@ -138,7 +146,13 @@
     </section>
 
     <section class="win" id="win-files">
-      <div class="win-head"><span>Files (/system/rootfs)</span><button onclick="toggleWin('win-files')">×</button></div>
+      <div class="win-head">
+        <span class="win-title">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Files (/system/rootfs)
+        </span>
+        <button onclick="toggleWin('win-files')">×</button>
+      </div>
       <div class="win-body">
         <div id="file-list"></div>
         <pre id="file-preview">点击左侧任意文件预览内容</pre>
@@ -146,12 +160,24 @@
     </section>
 
     <section class="win" id="win-tasks">
-      <div class="win-head"><span>Task &amp; Kernel Center</span><button onclick="toggleWin('win-tasks')">×</button></div>
+      <div class="win-head">
+        <span class="win-title">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+          Task &amp; Kernel Center
+        </span>
+        <button onclick="toggleWin('win-tasks')">×</button>
+      </div>
       <div class="win-body" id="subsystems"></div>
     </section>
 
     <section class="win" id="win-settings">
-      <div class="win-head"><span>System Settings</span><button onclick="toggleWin('win-settings')">×</button></div>
+      <div class="win-head">
+        <span class="win-title">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          System Settings
+        </span>
+        <button onclick="toggleWin('win-settings')">×</button>
+      </div>
       <div class="win-body">
         <div><strong>/etc/os-release</strong></div>
         <pre id="os-release"></pre>
@@ -162,12 +188,30 @@
   </div>
 
   <div class="dock">
-    <button data-win="win-term" onclick="openWin('win-term')">Terminal</button>
-    <button data-win="win-files" onclick="openWin('win-files')">Files</button>
-    <button data-win="win-tasks" onclick="openWin('win-tasks')">Task Center</button>
-    <button data-win="win-settings" onclick="openWin('win-settings')">Settings</button>
-    <button id="btn-app-manager" onclick="openService('app_manager')">App Manager</button>
-    <button id="btn-toolkit" onclick="openService('toolkit')">Toolkit</button>
+    <button data-win="win-term" onclick="openWin('win-term')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4cc9f0" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      Terminal
+    </button>
+    <button data-win="win-files" onclick="openWin('win-files')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      Files
+    </button>
+    <button data-win="win-tasks" onclick="openWin('win-tasks')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+      Task Center
+    </button>
+    <button data-win="win-settings" onclick="openWin('win-settings')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+      Settings
+    </button>
+    <button id="btn-app-manager" onclick="openService('app_manager')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span id="lbl-app-manager">App Manager</span>
+    </button>
+    <button id="btn-toolkit" onclick="openService('toolkit')">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="2"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/></svg>
+      <span id="lbl-toolkit">Toolkit</span>
+    </button>
   </div>
 
   <script>
@@ -255,22 +299,23 @@
     }
 
     function openService(id) {
-      window.open(serviceUrl(id), '_blank');
+      window.open(serviceUrl(id), '_blank', 'noopener,noreferrer');
     }
 
     async function loadOS() {
       const info = await (await fetch('/api/os-info')).json();
       if (Array.isArray(info.service_ports)) {
         info.service_ports.forEach(s => { if (s.id && s.port) servicePorts[s.id] = s.port; });
-        document.getElementById('btn-app-manager').textContent = `App Manager (:${servicePorts.app_manager})`;
-        document.getElementById('btn-toolkit').textContent = `Toolkit (:${servicePorts.toolkit})`;
+        document.getElementById('lbl-app-manager').textContent = `App Manager (:${servicePorts.app_manager})`;
+        document.getElementById('lbl-toolkit').textContent = `Toolkit (:${servicePorts.toolkit})`;
       }
       document.getElementById('os-release').textContent = info.os_release || '(empty)';
       document.getElementById('os-fstab').textContent = info.fstab || '(empty)';
       const box = document.getElementById('subsystems');
-      box.innerHTML = info.subsystems.map(s =>
-        `<div class="sub-row"><div><strong>${escapeHtml(s.name)}</strong><div style="color:var(--muted);font-size:12px">${escapeHtml(s.detail)}</div></div><span class="badge">${escapeHtml(s.status)}</span></div>`
-      ).join('');
+      box.innerHTML = info.subsystems.map(s => {
+        const cls = s.status === 'verified' ? 'badge badge-ok' : 'badge';
+        return `<div class="sub-row"><div><strong>${escapeHtml(s.name)}</strong><div style="color:var(--muted);font-size:12px">${escapeHtml(s.detail)}</div></div><span class="${cls}">${escapeHtml(s.status)}</span></div>`;
+      }).join('');
     }
 
     async function loadFiles() {
@@ -280,7 +325,7 @@
       data.files.filter(f => !f.is_dir).forEach(f => {
         const row = document.createElement('div');
         row.className = 'file-item';
-        row.innerHTML = `<span>${escapeHtml(f.path)}</span><span style="color:var(--muted)">${f.size} B</span>`;
+        row.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#93a4c3" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>${escapeHtml(f.path)}</span><span style="color:var(--muted)">${Number(f.size) || 0} B</span>`;
         row.addEventListener('click', () => previewFile(f.path));
         list.appendChild(row);
       });
