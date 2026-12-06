@@ -2,16 +2,20 @@
 JAVA ?= java
 
 .PHONY: all help build test test-netos test-security test-astra test-compat \
-        test-smoke test-failure kernel kernel-size kernel-test kernel-m4 clean
+        test-smoke test-failure kernel kernel-size kernel-test kernel-m4 \
+        os-run env-check env-setup clean
 
 help:
-	@echo "COXVBN-Kernel 常用目标:"
+	@echo "COXVBN-Kernel & COXVBN-OS 常用目标:"
 	@echo "  make build        编译 Java 层服务"
 	@echo "  make test         运行全部 Java/Python 集成与安全自检"
 	@echo "  make kernel       编译 AArch64 裸机内核 (kernel/build/kernel.bin)"
 	@echo "  make kernel-size  显示裸机内核 ELF 各段体积"
 	@echo "  make kernel-test  在 QEMU 中启动裸机内核并执行 P0 断言"
 	@echo "  make kernel-m4    在 QEMU 中执行 M4 (EL0 init -> shell) 验收"
+	@echo "  make os-run       一键编译并在 QEMU 中启动 COXVBN-OS"
+	@echo "  make env-check    检查本地编译与 QEMU 运行环境"
+	@echo "  make env-setup    自动安装本地编译与 QEMU 运行环境"
 	@echo "  make clean        清理构建产物"
 
 all: build
@@ -52,6 +56,15 @@ kernel-test:
 
 kernel-m4:
 	$(MAKE) -C kernel test-m4
+
+os-run:
+	bash env/run-os.sh
+
+env-check:
+	bash env/setup-env.sh --check
+
+env-setup:
+	bash env/setup-env.sh
 
 test: test-netos test-security test-astra test-compat test-smoke test-failure
 

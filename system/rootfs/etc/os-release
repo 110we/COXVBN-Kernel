@@ -1,0 +1,7 @@
+NAME="COXVBN-OS"
+PRETTY_NAME="COXVBN-OS 1.0 (AArch64 Bare-Metal)"
+ID=coxvbn
+VERSION_ID="1.0"
+VERSION="1.0 (COXVBN-Kernel)"
+ARCH="aarch64"
+HOME_URL="https://github.com/110we/COXVBN-Kernel"

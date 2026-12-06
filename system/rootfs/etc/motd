@@ -1,0 +1,10 @@
+============================================================
+  Welcome to COXVBN-OS 1.0 (AArch64 / COXVBN-Kernel)
+  Kernel: AArch64 Bare-Metal (MMU + VFS + ext2 + EL0)
+============================================================
+Built-in rootfs layout:
+  /etc/os-release  - OS metadata
+  /etc/hostname    - System hostname
+  /etc/fstab       - Filesystem mount table
+  /etc/init.conf   - Init & shell configuration
+  /home/README.txt - User workspace guide

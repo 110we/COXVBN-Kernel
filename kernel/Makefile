@@ -112,12 +112,13 @@ $(BUILD)/kernel.bin: $(BUILD)/kernel.elf
 
 $(STAGE)/hello.txt:
 > mkdir -p $(STAGE)
+> if [ -d ../system/rootfs ]; then cp -r ../system/rootfs/. $(STAGE)/; fi
 > printf 'hello from ext2\n' > $@
 
 $(DISK): $(STAGE)/hello.txt
 > rm -f $@
 > @if [ -n "$(HAVE_MKFS)" ]; then \
-    mke2fs -q -F -t ext2 -b 1024 -O ^extent -d $(STAGE) $@ 512; \
+    mke2fs -q -F -t ext2 -b 1024 -O ^extent -d $(STAGE) $@ 1024; \
   else : > $@; fi
 
 run: $(BUILD)/kernel.bin $(DISK)
