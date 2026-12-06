@@ -210,8 +210,12 @@ u64 syscall_dispatch(u64 nr, u64 a0, u64 a1, u64 a2)
         kthread_exit();
         return 0; /* 不会到这里 */
     case SYS_LIST:
-        if (g_from_el0 && (!u_ok(a0, 1, 0) || !u_ok(a1, a2, 1))) {
-            return deny(nr, a0);
+        if (g_from_el0) {
+            char path[VFS_PATH_MAX];
+            if (u_str(a0, path, sizeof(path)) < 0 || !u_ok(a1, a2, 1)) {
+                return deny(nr, a0);
+            }
+            return (u64)vfs_list(path, (char *)a1, a2);
         }
         return (u64)vfs_list((const char *)a0, (char *)a1, a2);
     case SYS_PID:

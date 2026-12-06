@@ -94,18 +94,24 @@ static int inode_load(u32 ino)
     u32 off;
     u32 blk;
 
-    if (!mounted || ino == 0) {
+    if (!mounted || ino == 0 || ino > inodes) {
         return -1;
     }
     group = (ino - 1) / inodes_per_group;
     idx = (ino - 1) % inodes_per_group;
     gd_blk = gdt_block + (group * 32) / bs;
     gd_off = (group * 32) % bs;
+    if (gd_off + 32 > bs) {
+        return -1;
+    }
     if (block_read(gd_blk, blkbuf) != 0) {
         return -1;
     }
     table = rd32(blkbuf + gd_off + 8);
     off = idx * inode_size;
+    if ((off % bs) + inode_size > bs) {
+        return -1;
+    }
     blk = table + off / bs;
     if (block_read(blk, blkbuf) != 0) {
         return -1;
@@ -182,11 +188,12 @@ static u32 dir_find(u32 dir, const char *name, u32 n)
             u16 rec = rd16(blkbuf + off + 4);
             u32 nl = blkbuf[off + 6];
 
-            if (ino != 0 && nl == n && name_eq(blkbuf + off + 8, name, n)) {
-                return ino;
+            if (rec < 8 || rec > bs - off) {
+                break;      /* 坏目录项：越界或过短，宁可停下也不要越界读或死循环 */
             }
-            if (rec < 8) {
-                break;      /* 坏目录项：宁可停下，不要走进死循环 */
+            if (ino != 0 && nl == n && nl <= (u32)(rec - 8) &&
+                name_eq(blkbuf + off + 8, name, n)) {
+                return ino;
             }
             off += rec;
         }

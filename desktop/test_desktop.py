@@ -27,11 +27,18 @@ class DesktopServerTests(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             body = resp.read().decode("utf-8")
             self.assertIn("COXVBN-OS 1.0 Desktop", body)
+            self.assertIn("setOrientation('landscape')", body)
+            self.assertIn("setOrientation('portrait')", body)
+            self.assertIn("orientation-portrait", body)
 
     def test_os_info_and_rootfs_api(self) -> None:
         with urlopen(f"http://127.0.0.1:{self.port}/api/os-info") as resp:
             info = json.loads(resp.read().decode("utf-8"))
             self.assertIn("COXVBN-OS", info["os_release"])
+        with urlopen(f"http://127.0.0.1:{self.port}/api/services") as resp:
+            services = json.loads(resp.read().decode("utf-8"))["services"]
+            ports = {s["port"] for s in services}
+            self.assertEqual(ports, {8080, 8081, 8082})
         with urlopen(f"http://127.0.0.1:{self.port}/api/rootfs") as resp:
             files = json.loads(resp.read().decode("utf-8"))["files"]
             self.assertTrue(any(f["path"] == "/etc/os-release" for f in files))

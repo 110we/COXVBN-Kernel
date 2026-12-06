@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import time
@@ -713,7 +714,7 @@ class AppManagerStore:
             elif backend == "adb":
                 cmd = ["adb", "install", "-r", target]
             elif backend == "rish":
-                cmd = ["rish", "-c", f"pm install -r '{target}'"]
+                cmd = ["rish", "-c", f"pm install -r {shlex.quote(target)}"]
             else:
                 cmd = ["pm", "install", "-r", target]
             return HTTPStatus.OK, {
@@ -741,7 +742,12 @@ def make_app_manager_handler(store: AppManagerStore) -> type[BaseHTTPRequestHand
             self.wfile.write(body)
 
         def _read_json(self) -> dict[str, Any] | None:
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return None
+            if length < 0:
+                return None
             raw = self.rfile.read(min(length, 65536))
             try:
                 data = json.loads(raw.decode("utf-8") or "{}")

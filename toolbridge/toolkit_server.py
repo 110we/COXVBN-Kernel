@@ -225,7 +225,12 @@ def make_toolkit_handler(store: ToolkitStore) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def _read_json(self) -> dict[str, Any] | None:
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return None
+            if length < 0:
+                return None
             raw = self.rfile.read(min(length, 65536))
             try:
                 data = json.loads(raw.decode("utf-8") or "{}")

@@ -21,4 +21,6 @@ COPY . /workspace
 
 RUN make kernel
 
+EXPOSE 8080 8081 8082
+
 CMD ["bash", "env/run-os.sh"]

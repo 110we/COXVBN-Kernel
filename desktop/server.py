@@ -144,8 +144,12 @@ class DesktopHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/shell":
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 4096))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json({"error": "invalid content-length"}, HTTPStatus.BAD_REQUEST)
+                return
+            raw = self.rfile.read(max(0, min(length, 4096)))
             try:
                 data = json.loads(raw.decode("utf-8") or "{}")
             except json.JSONDecodeError:

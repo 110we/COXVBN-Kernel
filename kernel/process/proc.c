@@ -136,10 +136,16 @@ void proc_exec(u64 *f, u64 id)
     for (i = 0; i < n; i++) {
         code[i] = blob[i];
     }
-    if (pg_map_user(l1, USER_WIN_BASE, (u64)code, PG_USER_RX) != 0 ||
-        pg_map_user(l1, USER_WIN_BASE + 0x1000, (u64)stk, PG_USER_RW) != 0) {
+    if (pg_map_user(l1, USER_WIN_BASE, (u64)code, PG_USER_RX) != 0) {
         pg_aspace_unref(l1);
         mm_page_free(code);
+        mm_page_free(stk);
+        printk("[kern] proc: exec map failed\n");
+        return;
+    }
+    if (pg_map_user(l1, USER_WIN_BASE + 0x1000, (u64)stk, PG_USER_RW) != 0) {
+        /* code 已经挂在 l1 里，由 pg_aspace_unref(l1) 归还；只释放未映射的 stk。 */
+        pg_aspace_unref(l1);
         mm_page_free(stk);
         printk("[kern] proc: exec map failed\n");
         return;
@@ -242,7 +248,8 @@ static int elf_load(u64 *l1, const u8 *img, u64 len, u64 *entry)
     phoff = elf_u64(img + 32);
     phentsize = elf_u16(img + 54);
     phnum = elf_u16(img + 56);
-    if (phentsize < 56 || phnum == 0 || phoff + phnum * phentsize > len) {
+    if (phentsize < 56 || phnum == 0 || phoff > len ||
+        phnum > (len - phoff) / phentsize) {
         return -1;
     }
     for (i = 0; i < phnum; i++) {
@@ -261,12 +268,13 @@ static int elf_load(u64 *l1, const u8 *img, u64 len, u64 *entry)
         if (type != 1) {
             continue;
         }
-        if (memsz == 0 || off + filesz > len) {
+        if (memsz == 0 || filesz > memsz || off > len || filesz > len - off) {
             return -1;
         }
         /* 链接器会额外生成只装 ELF 头的段（地址在 0x400000 一带），
          * 那种段运行期用不到，跳过；真正要加载的段必须落在用户窗内。 */
-        if (vaddr < USER_WIN_BASE || vaddr + memsz > USER_WIN_TOP - 0x1000UL) {
+        if (vaddr < USER_WIN_BASE || vaddr > USER_WIN_TOP - 0x1000UL ||
+            memsz > (USER_WIN_TOP - 0x1000UL) - vaddr) {
             continue;
         }
         attr = PG_USER_RO;
@@ -288,6 +296,7 @@ static int elf_load(u64 *l1, const u8 *img, u64 len, u64 *entry)
             for (k = 0; k < 4096UL; k++) {
                 u64 va = base + k;
 
+                pg[k] = 0;
                 if (va >= vaddr && va < vaddr + filesz) {
                     u64 src = off + (va - vaddr);
 
@@ -297,6 +306,7 @@ static int elf_load(u64 *l1, const u8 *img, u64 len, u64 *entry)
                 }
             }
             if (pg_map_user(l1, base, (u64)pg, attr) != 0) {
+                mm_page_free(pg);
                 return -1;
             }
         }
@@ -310,9 +320,12 @@ static int elf_load(u64 *l1, const u8 *img, u64 len, u64 *entry)
 void proc_exec_path(u64 *f, u64 upath, u64 uarg)
 {
     char path[64];
-    u64 *l1;
-    u8 *code;
-    u8 *stk;
+    u64 *l1 = (u64 *)0;
+    u64 *old_l1 = sched_get_l1();
+    u8 *code = (u8 *)0;
+    u8 *stk = (u8 *)0;
+    int code_mapped = 0;
+    int stk_mapped = 0;
     i64 fd;
     i64 n;
     u64 i;
@@ -336,56 +349,68 @@ void proc_exec_path(u64 *f, u64 upath, u64 uarg)
     code = (u8 *)mm_page_alloc();
     if (l1 == (u64 *)0 || code == (u8 *)0) {
         printk("[kern] proc: exec-file failed (mem)\n");
-        return;
+        goto fail;
     }
     fd = vfs_open(path, 0);
     if (fd < 0) {
         printk("[kern] proc: exec-file open failed path=%s\n", path);
-        return;
+        goto fail;
     }
     n = vfs_read(fd, code, 4096);
     vfs_close(fd);
     if (n <= 0) {
         printk("[kern] proc: exec-file read failed path=%s\n", path);
-        return;
+        goto fail;
     }
     if (n >= 64 && code[0] == 0x7f && code[1] == 'E' && code[2] == 'L' && code[3] == 'F') {
         if (elf_load(l1, code, (u64)n, &entry) != 0) {
             printk("[kern] proc: exec-file bad ELF path=%s\n", path);
-            return;
+            goto fail;
         }
+        /* ELF 段已按页拷入新地址空间，临时读入缓冲页可立即归还。 */
+        mm_page_free(code);
+        code = (u8 *)0;
         is_elf = 1;
         stk = (u8 *)mm_page_alloc();
         if (stk == (u8 *)0 ||
             pg_map_user(l1, USER_WIN_TOP - 0x1000UL, (u64)stk, PG_USER_RW) != 0) {
             printk("[kern] proc: exec-file stack map failed\n");
-            return;
+            goto fail;
         }
+        stk_mapped = 1;
         sp = USER_WIN_TOP;
     } else {
         stk = (u8 *)mm_page_alloc();
         if (stk == (u8 *)0 ||
-            pg_map_user(l1, USER_WIN_BASE, (u64)code, PG_USER_RX) != 0 ||
-            pg_map_user(l1, USER_WIN_BASE + 0x1000, (u64)stk, PG_USER_RW) != 0) {
+            pg_map_user(l1, USER_WIN_BASE, (u64)code, PG_USER_RX) != 0) {
             printk("[kern] proc: exec-file map failed\n");
-            return;
+            goto fail;
         }
+        code_mapped = 1;
+        if (pg_map_user(l1, USER_WIN_BASE + 0x1000, (u64)stk, PG_USER_RW) != 0) {
+            printk("[kern] proc: exec-file map failed\n");
+            goto fail;
+        }
+        stk_mapped = 1;
         sp = USER_WIN_BASE + 0x2000;
     }
     sched_set_l1(l1);
     pg_activate(l1);
-    for (i = 0; i < 34; i++) {
+    if (old_l1 != (u64 *)0 && old_l1 != l1) {
+        pg_aspace_unref(old_l1);
+    }
+    for (i = 0; i < 36; i++) {
         f[i] = 0;
     }
     /* argv：把参数字符串和 argv 数组放在用户栈顶下方 */
     if (is_elf && have_arg) {
         u64 base = USER_WIN_TOP - 128;
-        u64 n = 0;
+        u64 arg_len = 0;
 
-        while (argbuf[n] != '\0' && n < 63) {
-            n++;
+        while (argbuf[arg_len] != '\0' && arg_len < 63) {
+            arg_len++;
         }
-        for (i = 0; i <= n; i++) {
+        for (i = 0; i <= arg_len; i++) {
             ((char *)base)[i] = argbuf[i];
         }
         ((u64 *)(base + 64))[0] = base;
@@ -401,4 +426,16 @@ void proc_exec_path(u64 *f, u64 upath, u64 uarg)
     f[34] = sp;
     printk("[kern] proc: exec-file pid=%u path=%s bytes=%u %s entry=%x argc=%u\n",
            (u32)sched_pid(), path, (u32)n, is_elf ? "elf" : "raw", entry, (u32)argc);
+    return;
+
+fail:
+    if (l1 != (u64 *)0) {
+        pg_aspace_unref(l1);
+    }
+    if (code != (u8 *)0 && !code_mapped) {
+        mm_page_free(code);
+    }
+    if (stk != (u8 *)0 && !stk_mapped) {
+        mm_page_free(stk);
+    }
 }

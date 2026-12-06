@@ -1,6 +1,6 @@
 # 桌面与多平台应用管理
 
-- **图形桌面（端口 `8080`）**：`desktop/server.py` + `desktop/ui/index.html`，提供 EL0 Shell 终端、rootfs 文件浏览、内核与任务中心及系统设置。
+- **图形桌面（端口 `8080`）**：`desktop/server.py` + `desktop/ui/index.html`，提供 EL0 Shell 终端、rootfs 文件浏览、内核与任务中心及系统设置，支持 **自动 / 横屏 / 竖屏** 三档布局切换（横屏多窗口网格，竖屏移动端单栏沉浸 + 触控 Dock，设置保存在 `localStorage`）。
 - **多平台应用管理中心（端口 `8081`）**：`desktop/app_manager.py` + `desktop/ui/apps.html`，提供应用目录查询、本机探测、包管理器白名单安装/卸载，以及跨平台运行桥接探测：
   - **Linux 应用**：原生 CLI / ELF / AppImage 与常见系统/开发软件。
   - **电脑应用（Windows `.exe`/`.msi`）**：自动探测 `wine` / `box64` / `qemu-x86_64` 兼容层，支持本地登记校验与启动计划生成（缺运行时显式返回 `runtime_missing`）。
