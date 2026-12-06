@@ -1,8 +1,8 @@
-# COXVBN-Kernel / COXVBN-OS (`v1.0.0`)
+# COXVBN-Kernel / COXVBN-OS (`v1.0.1`)
 
 本仓库用于维护 **COXVBN** AArch64 裸机主内核与 **COXVBN-OS 1.0** 完整系统环境（含系统 rootfs、横竖屏图形桌面、多平台应用管理中心、Toolbridge 安全与运维工具箱及自动化 CI/发行链路）。
 
-- **最新正式发行版**：[`v1.0.0`](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.0)（含完整系统包 `COXVBN-OS-1.0.0-aarch64-bundle.tar.gz`、裸机镜像 `kernel.bin` / `kernel.elf` 与 `SHA256SUMS.txt`）
+- **最新正式发行版**：[`v1.0.1`](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.1)（含完整系统包 `COXVBN-OS-1.0.1-aarch64-bundle.tar.gz`、裸机镜像 `kernel.bin` / `kernel.elf` 与 `SHA256SUMS.txt`）
 
 ---
 

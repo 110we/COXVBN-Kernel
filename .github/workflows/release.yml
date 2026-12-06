@@ -83,6 +83,8 @@ jobs:
           - **多平台应用管理中心（端口 8081）**：支持 Linux 原生应用、Windows 电脑应用（\`.exe\`/\`.msi\` via Wine/Box64 探测桥接）、Android 安卓应用（\`.apk\` ZIP/ABI 解析 + Waydroid/ADB/Shizuku 探测桥接）及 COXVBN 内置组件。
           - **Toolbridge 安全与运维工具箱（端口 8082）**：收录 6 大类 29 款开源网络探测、Web 评估、抓包、密码审计、二进制调试与系统排障工具，支持白名单安装、强制授权确认与审计日志。
 
+          - **构建与端口兼容增强（v1.0.1）**：新增 \`scripts/mk-ext2-img.sh\`（自动 \`/tmp\` 暂存 + \`^ext_attr\` + 零 xattr \`debugfs\` 三级回落），彻底解决 \`hpvs_fs\` 等无 xattr 文件系统构建 ext2 镜像失败；三端口服务支持被占自动顺延空闲端口、\`Makefile\`/环境变量自定义端口与跨页动态互跳链接。
+
           ### 快速启动
           \`\`\`bash
           tar -xzf COXVBN-OS-${VER}-aarch64-bundle.tar.gz
