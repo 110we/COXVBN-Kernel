@@ -25,20 +25,12 @@ jobs:
       - name: 安装交叉编译器与 QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs jq
 
-      - name: 构建全部内核并执行 QEMU 验收
+      - name: 构建双内核并执行统一契约 QEMU 验收
         run: |
-          make
-          make test
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/coxvbn.log \
-            -kernel kernels/coxvbn/build/coxvbn.bin || true
-          grep -q "MMU ENABLED" /tmp/coxvbn.log
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/openkernel.log \
-            -kernel kernels/openkernel/build/openkernel.elf || true
-          grep -q "OpenKernel: independent AArch64 kernel entry reached." /tmp/openkernel.log
+          make verify-dual-kernel
+          make coxvbn-reference
 
       - name: 打包发行产物与 SHA256SUMS
         id: pack
@@ -50,10 +42,10 @@ jobs:
           VER="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           mkdir -p out
-          cp kernels/coxvbn/build/coxvbn.bin "out/coxvbn-${VER}-aarch64.bin"
+          cp kernels/bare/kernel/build/kernel.bin "out/coxvbn-main-${VER}-aarch64.bin"
           cp kernels/openkernel/build/openkernel.elf "out/openkernel-${VER}-aarch64.elf"
           tar --exclude='./.git' --exclude='./out' -czf "out/AArch64-Kernels-${VER}-bundle.tar.gz" .
-          (cd out && sha256sum "AArch64-Kernels-${VER}-bundle.tar.gz" "coxvbn-${VER}-aarch64.bin" "openkernel-${VER}-aarch64.elf" > SHA256SUMS.txt)
+          (cd out && sha256sum "AArch64-Kernels-${VER}-bundle.tar.gz" "coxvbn-main-${VER}-aarch64.bin" "openkernel-${VER}-aarch64.elf" > SHA256SUMS.txt)
           cat out/SHA256SUMS.txt
 
       - name: 发布 GitHub Release
@@ -61,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.pack.outputs.tag }}"
-          NOTES="## AArch64-Kernels ${TAG}\n\n包含 COXVBN、OpenKernel、bare 内核源码与已通过 QEMU 验收的 AArch64 构建产物及 \`SHA256SUMS.txt\`。"
+          NOTES="## AArch64-Kernels ${TAG}\n\n包含 COXVBN 主内核、独立 OpenKernel 源码与已通过双内核统一启动 ABI 契约 QEMU 验收的 AArch64 构建产物及 \`SHA256SUMS.txt\`。"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" out/* --clobber
           else
