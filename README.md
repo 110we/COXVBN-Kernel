@@ -24,17 +24,25 @@
 
 公开介绍只保留项目名称与总体定位，不在此页面展开内部实现细节。构建和测试状态以实际运行记录为准。
 
-## 使用方法
+## 跨仓库协作
 
-依赖：aarch64-linux-gnu- 交叉工具链、qemu-system-aarch64。
+本仓库的协作职责、接口边界与集成状态见 [INTEGRATION.md](INTEGRATION.md)。跨仓库改动在独立集成分支和 PR 中进行；原始仓库历史保持不变。
+
+## 构建入口与使用方法
+
+依赖：`aarch64-linux-gnu-` 交叉工具链、`qemu-system-aarch64`。
+
+默认 `make` 只构建两个维护中的内核：`kernels/bare/kernel`（COXVBN 主内核）与 `kernels/openkernel`（独立 OpenKernel）。
+
 ```bash
-make               # 编译三套内核
-make run-coxvbn    # QEMU 启动 COXVBN 主内核
-make run-openkernel
-make run-bare
-make test          # bare 的 M0–M4 断言自检
+make                        # 构建维护中的双内核（COXVBN 主内核 + OpenKernel）
+make test                   # 运行 COXVBN 主内核的 QEMU 全量自检
+make test-openkernel        # 运行 OpenKernel 串口启动检查
+make verify-dual-kernel     # 运行双内核统一启动 ABI 契约验证
+make coxvbn-reference       # 单独编译 kernels/coxvbn 历史早期 bring-up 参考源码
+make run-coxvbn-reference   # 可选启动该历史参考镜像
 ```
 
 ## 发行版
 
-- 最新正式发行版：[`v1.0.0`](https://github.com/110we/AArch64-Kernels/releases/tag/v1.0.0)（含完整发行包与 `SHA256SUMS.txt` 校验清单）。
+- 最新正式发行版：[`v1.1.0`](https://github.com/110we/AArch64-Kernels/releases/tag/v1.1.0)（含双内核统一启动 ABI 契约、QEMU 校验器与 `SHA256SUMS.txt` 校验清单）。
