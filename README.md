@@ -76,3 +76,24 @@ Kernel classification is user-confirmed: **COXVBN** (historically named `bare-ke
 2. 主内核源码：COXVBN-Kernel
 3. 多内核集合与 bring-up：AArch64-Kernels
 4. 归档清单：repository-archive
+
+## 全仓库发行版索引（16 / 16）
+
+| 仓库 | 最新发行版 |
+|---|---|
+| `COXVBN-Kernel` | [`v1.0.4`](https://github.com/110we/COXVBN-Kernel/releases/tag/v1.0.4) |
+| `AArch64-Kernels` | [`v1.0.0`](https://github.com/110we/AArch64-Kernels/releases/tag/v1.0.0) |
+| `COXVBN-system` | [`v1.0.0`](https://github.com/110we/COXVBN-system/releases/tag/v1.0.0) |
+| `Chinese-Compiler` | [`v1.0.0`](https://github.com/110we/Chinese-Compiler/releases/tag/v1.0.0) |
+| `VANTHEX-LAB` | [`v1.0.0`](https://github.com/110we/VANTHEX-LAB/releases/tag/v1.0.0) |
+| `Termux-Commandline-Config` | [`v1.0.0`](https://github.com/110we/Termux-Commandline-Config/releases/tag/v1.0.0) |
+| `A-game-to-do-nothing-in-leisure.` | [`v1.0.0`](https://github.com/110we/A-game-to-do-nothing-in-leisure./releases/tag/v1.0.0) |
+| `KaliDroid-Ops` | [`v1.0.0`](https://github.com/110we/KaliDroid-Ops/releases/tag/v1.0.0) |
+| `CrawlerApp` | [`v1.1.1`](https://github.com/110we/CrawlerApp/releases/tag/v1.1.1) |
+| `KaliDroid-Ops-sandbox` (Private) | [`v1.0.0`](https://github.com/110we/KaliDroid-Ops-sandbox/releases/tag/v1.0.0) |
+| `PRISM-ONE` (Private) | [`v3.9.0`](https://github.com/110we/PRISM-ONE/releases/tag/v3.9.0) |
+| `system-test-kit` (Private) | [`v1.0.0`](https://github.com/110we/system-test-kit/releases/tag/v1.0.0) |
+| `repository-archive` (Private) | [`v1.0.0`](https://github.com/110we/repository-archive/releases/tag/v1.0.0) |
+| `Workspace-Backup` (Private) | [`v1.0.0`](https://github.com/110we/Workspace-Backup/releases/tag/v1.0.0) |
+| `APK-Archive` | [`v1.0.0`](https://github.com/110we/APK-Archive/releases/tag/v1.0.0) |
+| `Chinese-Dictionary-empty` | [`v1.0.0`](https://github.com/110we/Chinese-Dictionary-empty/releases/tag/v1.0.0) |
