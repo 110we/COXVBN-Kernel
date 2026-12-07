@@ -34,3 +34,7 @@ make run-openkernel
 make run-bare
 make test          # bare 的 M0–M4 断言自检
 ```
+
+## 发行版
+
+- 最新正式发行版：[`v1.0.0`](https://github.com/110we/AArch64-Kernels/releases/tag/v1.0.0)（含完整发行包与 `SHA256SUMS.txt` 校验清单）。
