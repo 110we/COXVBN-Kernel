@@ -1,7 +1,8 @@
 #include "uart.h"
+#include "../../../contracts/kernel_boot_abi.h"
 #include <stdint.h>
 
-#define PL011_BASE       0x09000000UL
+#define PL011_BASE       KERNEL_PLATFORM_VIRT_PL011_BASE
 #define UART_DR          0x000U
 #define UART_FR          0x018U
 #define UART_FR_TXFF     (1U << 5)

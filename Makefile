@@ -6,7 +6,7 @@ QEMU  ?= qemu-system-aarch64
 QEMUFLAGS := -M virt,gic-version=2 -cpu cortex-a53 -display none -monitor none
 
 .PHONY: all bare openkernel coxvbn-reference coxvbn clean test test-openkernel \
-        run-bare run-openkernel run-coxvbn-reference run-coxvbn
+        verify-dual-kernel run-bare run-openkernel run-coxvbn-reference run-coxvbn
 
 # 默认构建只覆盖两个维护中的内核。
 all: bare openkernel
@@ -25,13 +25,18 @@ coxvbn-reference:
 coxvbn: coxvbn-reference
 
 test: bare
-	$(MAKE) -C kernels/bare/kernel test
+	$(MAKE) -C kernels/bare/kernel CROSS=$(CROSS) QEMU=$(QEMU) test
 
 test-openkernel: openkernel
-	@rm -f /tmp/openkernel.log
-	@timeout 15 $(QEMU) $(QEMUFLAGS) -serial file:/tmp/openkernel.log -kernel kernels/openkernel/build/openkernel.elf || true
-	@cat /tmp/openkernel.log
-	@grep -q "OpenKernel: independent AArch64 kernel entry reached." /tmp/openkernel.log
+	@OK_LOG=$$(mktemp); \
+	timeout 15 $(QEMU) $(QEMUFLAGS) -serial file:$$OK_LOG -kernel kernels/openkernel/build/openkernel.elf || true; \
+	cat $$OK_LOG; \
+	grep -Fq "OpenKernel: independent AArch64 kernel entry reached." $$OK_LOG; \
+	grep -Fq "[KERNEL-CONTRACT v1] name=openkernel arch=aarch64 platform=qemu-virt" $$OK_LOG; \
+	rm -f $$OK_LOG
+
+verify-dual-kernel:
+	bash scripts/verify_dual_kernel.sh
 
 run-bare: bare
 	$(QEMU) $(QEMUFLAGS) -serial stdio -kernel kernels/bare/kernel/build/kernel.bin

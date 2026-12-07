@@ -2,45 +2,25 @@ name: build
 
 on:
   push:
-    branches: [main, integration/cross-repo-foundation]
+    branches: [main, integration/cross-repo-foundation, integration/dual-kernel-contract]
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    name: 两个维护内核构建 + 历史参考检查
+    name: 双内核契约构建与自检 (COXVBN + OpenKernel)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装交叉编译器与 QEMU
+      - name: 安装交叉工具链与 QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs jq
 
-      - name: 构建两个维护中的内核
-        run: make all
+      - name: 双内核构建、ELF 校验与 QEMU 启动契约验证
+        run: make verify-dual-kernel
 
       - name: 编译历史 COXVBN bring-up 参考源码（不计为第三个内核）
         run: make coxvbn-reference
-
-      - name: COXVBN 主内核全量自检
-        run: make test
-
-      - name: OpenKernel 启动检查
-        run: make test-openkernel
-
-      - name: 历史 COXVBN bring-up 参考诊断（非阻断）
-        continue-on-error: true
-        run: |
-          set -u
-          timeout 15 qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a53 \
-            -display none -monitor none -serial file:/tmp/coxvbn-reference.log \
-            -kernel kernels/coxvbn/build/coxvbn.elf || true
-          cat /tmp/coxvbn-reference.log
-          for marker in "PHYSICAL ALLOCATOR SELFTEST PASS" "MMU ENABLED" "ARM GENERIC TIMER READY"; do
-            if ! grep -q "$marker" /tmp/coxvbn-reference.log; then
-              echo "::warning::Historical reference smoke did not reach: $marker"
-            fi
-          done
