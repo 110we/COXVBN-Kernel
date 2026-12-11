@@ -1,0 +1,45 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 打包并发布 COXVBN-system 整合文档发行包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 打包文档与整合总览
+        id: pack
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          tar --exclude='./.git' --exclude='./out' -czf "out/COXVBN-system-${VER}.tar.gz" .
+          (cd out && sha256sum "COXVBN-system-${VER}.tar.gz" > SHA256SUMS.txt)
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          NOTES="## COXVBN-system ${TAG}\n\n110we 全生态（16 仓库）中央整合总览与发行索引基线包（附 \`SHA256SUMS.txt\`）。"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" out/* --clobber
+          else
+            printf '%b\n' "${NOTES}" | gh release create "${TAG}" out/* --title "COXVBN-system ${TAG}" --notes-file -
+          fi

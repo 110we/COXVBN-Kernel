@@ -1,0 +1,325 @@
+{
+  "schema_version": "1.0",
+  "registry_status": "foundation_partial",
+  "integration_branch": "integration/cross-repo-foundation",
+  "principle": "以底为基，以零为素；仓库之交，各所补缺。",
+  "components": [
+    {
+      "component_id": "android-crawler",
+      "repository": "110we/110",
+      "default_branch": "master",
+      "visibility": "public",
+      "role": "独立 Android 爬虫工具",
+      "status": "unverified",
+      "integration": "授权 API / 文件交换",
+      "validation": {
+        "status": "unverified",
+        "evidence": [],
+        "limitations": [
+          "No current CI or device-runtime result captured in this audit."
+        ]
+      }
+    },
+    {
+      "component_id": "termux-utilities",
+      "repository": "110we/Termux-",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "Termux shell 与运维工具",
+      "status": "unverified",
+      "integration": "受控 CLI",
+      "validation": {
+        "status": "unverified",
+        "evidence": [],
+        "limitations": [
+          "Shell-syntax workflow is staged but no CI run has been observed."
+        ]
+      }
+    },
+    {
+      "component_id": "kalidroid-legacy",
+      "repository": "110we/al",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "KaliDroid 历史源码与比较基线",
+      "status": "unverified",
+      "integration": "与 kalidroid-ops 逐文件审计后迁移",
+      "validation": {
+        "status": "unverified",
+        "evidence": [],
+        "limitations": [
+          "Historical source has not been audited in this phase."
+        ]
+      }
+    },
+    {
+      "component_id": "kalidroid-ops",
+      "repository": "110we/-",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "KaliDroid Ops 候选主线",
+      "status": "partial",
+      "integration": "HTTP / WebSocket / CLI",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "android-ci",
+            "url": "https://github.com/110we/-/actions/runs/46571003846",
+            "commit": "f0a1e52dcd5ed3575c94cf2a35824da13bd3647a",
+            "result": "passed",
+            "details": [
+              "JVM unit tests passed",
+              "Android debug APK build passed"
+            ]
+          }
+        ],
+        "limitations": [
+          "Debug build only; no production signing or device runtime test.",
+          "Rootfs extraction and package checksum verification remain incomplete."
+        ]
+      }
+    },
+    {
+      "component_id": "credential-vault",
+      "repository": "110we/zxc",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "凭据管理边界",
+      "status": "unverified",
+      "integration": "仅引用 secret ID，不复制秘密值",
+      "validation": {
+        "status": "unverified",
+        "evidence": [],
+        "limitations": [
+          "Private repository; no secret values were copied or exposed.",
+          "Vault implementation and operational recovery process have not been tested."
+        ]
+      }
+    },
+    {
+      "component_id": "cloud-storage",
+      "repository": "110we/Cloud-Storage",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "资产存储与备份",
+      "status": "partial",
+      "integration": "带来源与 SHA-256 的受控资产导入导出",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "ci",
+            "url": "https://github.com/110we/Cloud-Storage/actions/runs/46571217564",
+            "result": "partial_failure",
+            "details": [
+              "NetOS, security, Astra and compatibility checks passed",
+              "Bare-kernel QEMU boot failed before Image-header correction"
+            ]
+          }
+        ],
+        "limitations": [
+          "AArch64 Image header/raw-image correction is staged; latest QEMU validation is pending.",
+          "Do not claim bare-kernel boot success yet."
+        ]
+      }
+    },
+    {
+      "component_id": "coxvbn-kernel",
+      "repository": "110we/corecome-out",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "COXVBN 主内核源码",
+      "status": "partial",
+      "integration": "版本化内核 ABI / 系统调用 / 驱动契约",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "main-ci",
+            "url": "https://github.com/110we/corecome-out/actions/runs/46364101334",
+            "commit": "6e22093a58efe2618b1cac5aa8a37564a11a60af",
+            "result": "passed"
+          },
+          {
+            "kind": "from-zero-ci",
+            "url": "https://github.com/110we/corecome-out/actions/runs/46248849354",
+            "commit": "a581c66d10f48a9c57013e2f8438cc2b90851df7",
+            "result": "passed"
+          }
+        ],
+        "limitations": [
+          "The from-zero rewrite is divergent and 33 commits behind main; no merge/rebase performed.",
+          "A mature general-purpose OS is not complete; M5 and later roadmap work remains."
+        ]
+      }
+    },
+    {
+      "component_id": "system-integration",
+      "repository": "110we/COXVBN-system",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "110we 总系统集成入口",
+      "status": "partial",
+      "integration": "组件注册、接口契约、集成验证",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "schema-json-parse",
+            "result": "passed",
+            "details": [
+              "component-manifest.schema.json parsed",
+              "event-envelope.schema.json parsed",
+              "components/registry.json parsed"
+            ]
+          }
+        ],
+        "limitations": [
+          "No cross-repository runtime adapters or end-to-end event/API contract tests have run."
+        ]
+      }
+    },
+    {
+      "component_id": "kernel-history-and-layout",
+      "repository": "110we/corecome-systems",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "内核相关组织与历史资料；RedLab 为库，OpenKernel 为独立内核",
+      "status": "partial",
+      "integration": "与 corecome-out 进行来源与内容差异审计",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "main-ci",
+            "url": "https://github.com/110we/corecome-systems/actions/runs/46364106505",
+            "commit": "f6e2fe8a2adebc2714d1b0e94a3342273ec79ead",
+            "result": "passed"
+          },
+          {
+            "kind": "two-kernel-integration-ci",
+            "url": "https://github.com/110we/corecome-systems/actions/runs/46573258841",
+            "result": "partial_failure",
+            "details": [
+              "Both maintained kernel builds passed",
+              "COXVBN full self-test passed",
+              "OpenKernel boot check passed",
+              "Historical coxvbn-reference QEMU smoke failed with DTB pointer 0; made non-blocking"
+            ]
+          },
+          {
+            "kind": "two-kernel-integration-ci",
+            "url": "https://github.com/110we/corecome-systems/actions/runs/46573686681",
+            "commit": "b9b7a37d7cf320b3b5cd073ade71d0e1fbe8be28",
+            "result": "passed",
+            "details": [
+              "COXVBN main build and full self-test passed",
+              "OpenKernel build and QEMU boot check passed",
+              "Historical coxvbn-reference compiled",
+              "Historical reference QEMU smoke remains non-blocking and unverified"
+            ]
+          }
+        ],
+        "limitations": [
+          "OpenKernel is a minimal independent kernel, not a full OS.",
+          "kernels/coxvbn is historical early bring-up reference source, not a third maintained kernel.",
+          "RedLab is a library and has not received separate library-level tests."
+        ]
+      }
+    },
+    {
+      "component_id": "prism-one",
+      "repository": "110we/opiu",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "PRISM ONE 后端及相关工作流",
+      "status": "partial",
+      "integration": "版本化 HTTP API / 身份权限契约",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "frontend-ci",
+            "url": "https://github.com/110we/opiu/actions/runs/46572229302",
+            "result": "passed"
+          },
+          {
+            "kind": "android-debug-build",
+            "url": "https://github.com/110we/opiu/actions/runs/46572417924",
+            "result": "passed",
+            "apk_sha256": "baa940c3b4916303966c9bfe4a19f91da21f4bd72403615a074d233ac87c646e",
+            "size_bytes": 4147265
+          }
+        ],
+        "limitations": [
+          "Backend V3.6.0 routes do not match the current frontend/business rules.",
+          "No end-to-end API permission test, production signing or device smoke test.",
+          "Publishing to the public Apk archive requires the APK_ARCHIVE_TOKEN Actions secret."
+        ]
+      }
+    },
+    {
+      "component_id": "apk-archive",
+      "repository": "110we/Apk",
+      "default_branch": "main",
+      "visibility": "public",
+      "role": "历代 APK 安装包存档",
+      "status": "partial",
+      "integration": "版本元数据 / 签名指纹 / SHA-256",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "catalog-and-import-workflow",
+            "result": "staged",
+            "details": [
+              "CrawlerApp and KaliDroid catalog records added",
+              "HTTPS and SHA-256 verified Release-asset import workflow staged"
+            ]
+          }
+        ],
+        "limitations": [
+          "Draft PR not merged; binary APKs have not yet been permanently archived as Release assets."
+        ]
+      }
+    },
+    {
+      "component_id": "repository-archive",
+      "repository": "110we/repository-archive",
+      "default_branch": "main",
+      "visibility": "private",
+      "role": "仓库来源、分支、提交与整合审计",
+      "status": "partial",
+      "integration": "来源清单 / commit provenance / 校验记录",
+      "validation": {
+        "status": "partial",
+        "evidence": [
+          {
+            "kind": "audit-records",
+            "result": "staged",
+            "details": [
+              "cross-repository foundation report",
+              "KaliDroid security/CI report",
+              "PRISM ONE audit",
+              "COXVBN branch audit",
+              "draft PR staging list"
+            ]
+          }
+        ],
+        "limitations": [
+          "Reports and provenance records only; no runtime interoperation is provided by this repository."
+        ]
+      }
+    }
+  ],
+  "rules": [
+    "原始仓库和原始分支保持不变；跨仓库工作在独立分支和 PR 中进行。",
+    "复制文件不等于集成；每项能力必须有接口契约和测试证据。",
+    "zxc 中的秘密值不得复制到任何其他仓库。",
+    "Apk 仅存放安装包与公开元数据，不存放签名私钥。",
+    "COXVBN 与历史名称 bare-kernel 是同一主内核；OpenKernel 独立；RedLab 是库。",
+    "所有未运行或未通过验证的能力保持 unverified / planned。"
+  ],
+  "note": "Foundation documents and JSON contracts are in place; selected component CI evidence is recorded below. Cross-repository runtime adapters and end-to-end interoperation are not yet implemented."
+}

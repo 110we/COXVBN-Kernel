@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/110we/COXVBN-system/blob/main/contracts/component-manifest.schema.json",
+  "title": "110we Component Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "component_id",
+    "repository",
+    "component_version",
+    "source_ref",
+    "status",
+    "interfaces"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "component_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^110we/[A-Za-z0-9_.-]+$"
+    },
+    "component_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "planned",
+        "unverified",
+        "partial",
+        "verified"
+      ]
+    },
+    "interfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "name",
+          "version",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "http",
+              "websocket",
+              "cli",
+              "kernel-abi",
+              "artifact",
+              "library"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "unverified",
+              "partial",
+              "verified"
+            ]
+          },
+          "spec_path": {
+            "type": "string"
+          },
+          "auth": {
+            "type": "string"
+          },
+          "compatibility": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "component_id",
+          "version_range"
+        ],
+        "properties": {
+          "component_id": {
+            "type": "string"
+          },
+          "version_range": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "data_classification": {
+      "enum": [
+        "public",
+        "internal",
+        "confidential",
+        "restricted"
+      ]
+    },
+    "owner": {
+      "type": "string"
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "test_command": {
+          "type": "string"
+        },
+        "evidence_url": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
