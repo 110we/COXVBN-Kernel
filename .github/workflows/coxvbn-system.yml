@@ -1,0 +1,27 @@
+# 由单体仓库合并生成：仅负责 COXVBN-system/，与其他子项目互不触发。
+name: coxvbn-system
+
+on:
+  push:
+    branches: [main]
+    paths: ["COXVBN-system/**", ".github/workflows/coxvbn-system.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["COXVBN-system/**", ".github/workflows/coxvbn-system.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: COXVBN-system
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate component registry & JSON schemas
+        run: python3 scripts/validate_contracts.py

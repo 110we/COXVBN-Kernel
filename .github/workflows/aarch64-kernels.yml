@@ -1,0 +1,33 @@
+# 由单体仓库合并生成：仅负责 AArch64-Kernels/，与其他子项目互不触发。
+name: aarch64-kernels
+
+on:
+  push:
+    branches: [main]
+    paths: ["AArch64-Kernels/**", ".github/workflows/aarch64-kernels.yml"]
+  pull_request:
+    paths: ["AArch64-Kernels/**", ".github/workflows/aarch64-kernels.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: AArch64-Kernels
+
+jobs:
+  build:
+    name: 双内核契约构建与自检 (COXVBN + OpenKernel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装交叉工具链与 QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs jq
+
+      - name: 双内核构建、ELF 校验与 QEMU 启动契约验证
+        run: make verify-dual-kernel
+
+      - name: 编译历史 COXVBN bring-up 参考源码（不计为第三个内核）
+        run: make coxvbn-reference
