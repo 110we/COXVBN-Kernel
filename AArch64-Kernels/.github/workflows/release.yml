@@ -1,0 +1,61 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 构建并发布 AArch64-Kernels 发行包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装交叉编译器与 QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu qemu-system-arm e2fsprogs jq
+
+      - name: 构建双内核并执行统一契约 QEMU 验收
+        run: |
+          make verify-dual-kernel
+          make coxvbn-reference
+
+      - name: 打包发行产物与 SHA256SUMS
+        id: pack
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          cp kernels/bare/kernel/build/kernel.bin "out/coxvbn-main-${VER}-aarch64.bin"
+          cp kernels/openkernel/build/openkernel.elf "out/openkernel-${VER}-aarch64.elf"
+          tar --exclude='./.git' --exclude='./out' -czf "out/AArch64-Kernels-${VER}-bundle.tar.gz" .
+          (cd out && sha256sum "AArch64-Kernels-${VER}-bundle.tar.gz" "coxvbn-main-${VER}-aarch64.bin" "openkernel-${VER}-aarch64.elf" > SHA256SUMS.txt)
+          cat out/SHA256SUMS.txt
+
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          NOTES="## AArch64-Kernels ${TAG}\n\n包含 COXVBN 主内核、独立 OpenKernel 源码与已通过双内核统一启动 ABI 契约 QEMU 验收的 AArch64 构建产物及 \`SHA256SUMS.txt\`。"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" out/* --clobber
+          else
+            printf '%b\n' "${NOTES}" | gh release create "${TAG}" out/* --title "AArch64-Kernels ${TAG}" --notes-file -
+          fi
