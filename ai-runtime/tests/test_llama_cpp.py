@@ -346,3 +346,46 @@ def test_on_demand_warmup_loads_model_and_records_elapsed_time(tmp_path):
     assert result["warmup_elapsed_seconds"] >= 0
     assert engine.model_info("tiny")["performance"]["warmup_elapsed_seconds"] >= 0
     assert engine._active_uses.get("tiny", 0) == 0
+
+
+def test_model_byte_budget_evicts_lru_inactive_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_MAX_LOADED_MODELS", "4")
+    monkeypatch.setenv("COXVBN_MODEL_MEMORY_BUDGET_BYTES", "25")
+    registry = make_registry(tmp_path)
+    (registry.root / "second.gguf").write_bytes(b"second fixture")
+    registry.manifest.write_text(
+        '{"models":[{"name":"tiny","format":"gguf","path":"tiny.gguf"},'
+        '{"name":"second","format":"gguf","path":"second.gguf"}]}',
+        encoding="utf-8",
+    )
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    engine.load_model("tiny")
+    engine.load_model("second")
+    assert set(engine._instances) == {"second"}
+    assert engine.runtime_info["loaded_model_file_bytes"] == len(b"second fixture")
+    assert engine.runtime_info["model_memory_budget_bytes"] == 25
+
+
+def test_model_larger_than_byte_budget_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_MODEL_MEMORY_BUDGET_BYTES", "4")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    with pytest.raises(EngineUnavailable, match="exceeds COXVBN_MODEL_MEMORY_BUDGET_BYTES"):
+        engine.load_model("tiny")
+
+
+def test_byte_budget_does_not_evict_active_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_MAX_LOADED_MODELS", "4")
+    monkeypatch.setenv("COXVBN_MODEL_MEMORY_BUDGET_BYTES", "25")
+    registry = make_registry(tmp_path)
+    (registry.root / "second.gguf").write_bytes(b"second fixture")
+    registry.manifest.write_text(
+        '{"models":[{"name":"tiny","format":"gguf","path":"tiny.gguf"},'
+        '{"name":"second","format":"gguf","path":"second.gguf"}]}',
+        encoding="utf-8",
+    )
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    engine._registered_model(GenerateRequest("tiny", "active"))
+    with pytest.raises(EngineUnavailable, match="every loaded model is serving requests"):
+        engine.load_model("second")
+    engine._release_model("tiny")
