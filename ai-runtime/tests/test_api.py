@@ -105,3 +105,13 @@ def test_dashboard_model_introspection_fallback(tmp_path):
     response = c.get("/api/dashboard/models/test-model")
     assert response.status_code == 200
     assert response.json()["loaded"] is False
+
+
+def test_dashboard_metrics_count_completed_inference(tmp_path):
+    c = client(tmp_path, FakeEngine())
+    response = c.post("/api/generate", json={"model": "test-model", "prompt": "hello"})
+    assert response.status_code == 200
+    metrics = c.get("/api/dashboard/status").json()["metrics"]
+    assert metrics["completed_requests"] == 1
+    assert metrics["active_requests"] == 0
+    assert metrics["last_model"] == "test-model"
