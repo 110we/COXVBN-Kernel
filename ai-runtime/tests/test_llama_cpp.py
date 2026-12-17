@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from coxvbn_runtime.device import DeviceConfig
 from coxvbn_runtime.engine import EngineUnavailable, GenerateRequest
 from coxvbn_runtime.llama_cpp import LlamaCppEngine
 from coxvbn_runtime.registry import ModelRegistry
@@ -30,6 +31,64 @@ def make_registry(tmp_path: Path):
         encoding="utf-8",
     )
     return registry
+
+
+def test_cpu_mode_uses_no_gpu_layers(monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "cpu")
+    monkeypatch.delenv("COXVBN_N_GPU_LAYERS", raising=False)
+    assert DeviceConfig.from_env() == DeviceConfig("cpu", 0)
+
+
+def test_gpu_mode_offloads_all_layers(monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "gpu")
+    config = DeviceConfig.from_env()
+    assert config == DeviceConfig("gpu", -1)
+
+
+def test_hybrid_mode_requires_positive_gpu_layer_count(monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "hybrid")
+    monkeypatch.setenv("COXVBN_N_GPU_LAYERS", "12")
+    assert DeviceConfig.from_env() == DeviceConfig("hybrid", 12)
+    monkeypatch.setenv("COXVBN_N_GPU_LAYERS", "0")
+    with pytest.raises(ValueError, match="positive"):
+        DeviceConfig.from_env()
+
+
+def test_invalid_device_mode_is_rejected(monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "tpu")
+    with pytest.raises(ValueError, match="cpu, gpu, or hybrid"):
+        DeviceConfig.from_env()
+
+
+def test_gpu_mode_requires_gpu_enabled_backend(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "gpu")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama, gpu_support_checker=lambda: False
+    )
+    with pytest.raises(EngineUnavailable, match="GPU offload support"):
+        engine.generate(GenerateRequest("tiny", "hello"))
+
+
+def test_hybrid_passes_selected_layer_count_to_backend(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry,
+        llama_factory=FakeLlama,
+        device_config=DeviceConfig("hybrid", 7),
+        gpu_support_checker=lambda: True,
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 7
+
+
+def test_cpu_passes_zero_gpu_layers_to_backend(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama, device_config=DeviceConfig("cpu", 0)
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 0
 
 
 def test_llama_cpp_adapter_loads_and_generates(tmp_path):
