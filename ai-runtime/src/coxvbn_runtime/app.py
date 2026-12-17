@@ -121,6 +121,18 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    @app.post("/api/dashboard/models/{name}/warmup")
+    def dashboard_warmup_model(name: str):
+        if models.get(name) is None:
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        method = getattr(backend, "warmup_model", None)
+        if not callable(method):
+            raise HTTPException(status_code=501, detail="The configured backend does not support model warmup")
+        try:
+            return method(name)
+        except EngineUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     @app.post("/api/dashboard/models/{name}/load")
     def dashboard_load_model(name: str):
         if models.get(name) is None:
