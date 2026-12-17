@@ -55,19 +55,24 @@ def _nvidia_free_vram() -> int | None:
 
 
 def _amd_free_vram() -> int | None:
-    # ROCm SMI versions differ; accept common "free memory" byte-labelled output.
+    # ROCm SMI versions differ. Prefer total-minus-used counters when present.
     output = _run(["rocm-smi", "--showmeminfo", "vram"])
     if output is None:
         return None
-    values = []
-    for line in output.splitlines():
-        if "free" not in line.lower() or "vram" not in line.lower():
-            continue
-        match = re.search(r"(\d+)\s*(?:bytes?|b)?\s*$", line, re.IGNORECASE)
-        if match:
-            values.append(int(match.group(1)))
+    totals = [int(value) for value in re.findall(
+        r"VRAM Total Memory \\(B\\):\\s*(\\d+)", output, re.IGNORECASE
+    )]
+    used = [int(value) for value in re.findall(
+        r"VRAM Total Used Memory \\(B\\):\\s*(\\d+)", output, re.IGNORECASE
+    )]
+    if totals and used and len(totals) == len(used):
+        return max(total - current for total, current in zip(totals, used) if total >= current)
+    # Some ROCm releases expose a direct free-memory counter.
+    values = [int(value) for value in re.findall(
+        r"VRAM[^\\n]*free[^\\n]*?(\\d+)\\s*(?:bytes?|b)?\\s*$",
+        output, re.IGNORECASE | re.MULTILINE
+    )]
     return max(values) if values else None
-
 
 def probe_hardware() -> HardwareSnapshot:
     host = platform.system().lower()
