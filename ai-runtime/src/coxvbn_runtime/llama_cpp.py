@@ -48,8 +48,8 @@ class LlamaCppEngine:
         return {
             "backend": "llama.cpp",
             "requested_mode": self.device_config.mode,
-            "device_mode": active["selected_mode"] if active else self.device_config.mode,
-            "n_gpu_layers": active["n_gpu_layers"] if active else self.n_gpu_layers,
+            "device_mode": active["selected_mode"] if active else ("pending" if self.device_config.mode == "auto" else self.device_config.mode),
+            "n_gpu_layers": active["n_gpu_layers"] if active else (None if self.device_config.mode == "auto" else self.n_gpu_layers),
             "selection_reason": active["reason"] if active else (
                 "Automatic placement is resolved when a model is first loaded."
                 if self.device_config.mode == "auto" else "Explicit device mode."
