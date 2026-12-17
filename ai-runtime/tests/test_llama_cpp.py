@@ -389,3 +389,31 @@ def test_byte_budget_does_not_evict_active_model(tmp_path, monkeypatch):
     with pytest.raises(EngineUnavailable, match="every loaded model is serving requests"):
         engine.load_model("second")
     engine._release_model("tiny")
+
+
+def test_failed_model_load_leaves_clean_state_and_can_retry(tmp_path):
+    registry = make_registry(tmp_path)
+    attempts = []
+
+    class FlakyFactory:
+        def __init__(self, **kwargs):
+            attempts.append(kwargs)
+            if len(attempts) == 1:
+                raise RuntimeError("temporary backend initialization failure")
+
+        def create_chat_completion(self, **kwargs):
+            return {"choices": [{"message": {"content": "recovered"}}]}
+
+    engine = LlamaCppEngine(registry, llama_factory=FlakyFactory)
+    with pytest.raises(EngineUnavailable, match="temporary backend initialization failure"):
+        engine.load_model("tiny")
+
+    assert "tiny" not in engine._instances
+    assert "tiny" not in engine._active_devices
+    assert "tiny" not in engine._inference_locks
+    assert engine._active_uses.get("tiny", 0) == 0
+
+    result = engine.generate(GenerateRequest("tiny", "retry"))
+    assert result.response == "recovered"
+    assert len(attempts) == 2
+    assert engine._active_uses.get("tiny", 0) == 0
