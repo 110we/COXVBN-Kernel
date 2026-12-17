@@ -86,3 +86,22 @@ def test_register_rejects_path_traversal(tmp_path):
     c = TestClient(create_app(registry, FakeEngine()))
     response = c.post("/api/models/register", json={"name": "escape", "path": "../outside.gguf"})
     assert response.status_code == 400
+
+def test_dashboard_page_and_status(tmp_path):
+    c = client(tmp_path, FakeEngine())
+    page = c.get("/dashboard")
+    assert page.status_code == 200
+    assert "COXVBN / MODEL RUNTIME" in page.text
+    status = c.get("/api/dashboard/status")
+    assert status.status_code == 200
+    data = status.json()
+    assert data["process"]["pid"] > 0
+    assert data["metrics"]["completed_requests"] == 0
+    assert data["models"][0]["name"] == "test-model"
+
+
+def test_dashboard_model_introspection_fallback(tmp_path):
+    c = client(tmp_path, FakeEngine())
+    response = c.get("/api/dashboard/models/test-model")
+    assert response.status_code == 200
+    assert response.json()["loaded"] is False
