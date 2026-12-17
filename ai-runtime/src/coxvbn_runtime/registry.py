@@ -7,6 +7,7 @@ from pathlib import Path
 class ModelRegistry:
     def __init__(self, manifest: Path | None = None):
         root = Path(os.environ.get("COXVBN_MODEL_DIR", "./models"))
+        self.root = root
         self.manifest = manifest or root / "registry.json"
         self.manifest.parent.mkdir(parents=True, exist_ok=True)
         if not self.manifest.exists():
@@ -19,4 +20,4 @@ class ModelRegistry:
         return data["models"]
 
     def get(self, name: str) -> dict | None:
-        return next((m for m in self.list_models() if m.get("name") == name), None)
+        return next((m for m in self.list_models() if isinstance(m, dict) and m.get("name") == name), None)
