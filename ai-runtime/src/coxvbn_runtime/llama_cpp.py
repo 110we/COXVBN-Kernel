@@ -5,16 +5,13 @@ import os
 from pathlib import Path
 from typing import Callable, Any, Iterator
 
+from .device import DeviceConfig
 from .engine import EngineUnavailable, GenerateRequest, GenerateResult
 from .registry import ModelRegistry
 
 
 class LlamaCppEngine:
-    """Lazy-loads GGUF models through llama-cpp-python.
-
-    Registry paths must resolve inside COXVBN_MODEL_DIR. Model files are treated
-    as data; this adapter never downloads or executes arbitrary helper scripts.
-    """
+    """Lazy-load GGUF models and place layers according to CPU/GPU/hybrid mode."""
 
     def __init__(
         self,
@@ -23,16 +20,33 @@ class LlamaCppEngine:
         *,
         n_ctx: int | None = None,
         n_gpu_layers: int | None = None,
+        device_config: DeviceConfig | None = None,
+        gpu_support_checker: Callable[[], bool] | None = None,
     ) -> None:
         self.registry = registry
         self._llama_factory = llama_factory
         self.n_ctx = n_ctx or int(os.getenv("COXVBN_N_CTX", "4096"))
-        self.n_gpu_layers = (
-            n_gpu_layers
-            if n_gpu_layers is not None
-            else int(os.getenv("COXVBN_N_GPU_LAYERS", "0"))
-        )
+        self.device_config = device_config or DeviceConfig.from_env()
+        # Keep explicit constructor overrides for controlled tests/integrations.
+        if n_gpu_layers is not None:
+            if n_gpu_layers < 0:
+                self.device_config = DeviceConfig("gpu", -1)
+            elif n_gpu_layers == 0:
+                self.device_config = DeviceConfig("cpu", 0)
+            else:
+                self.device_config = DeviceConfig("hybrid", n_gpu_layers)
+        self.n_gpu_layers = self.device_config.n_gpu_layers
+        self._gpu_support_checker = gpu_support_checker
         self._instances: dict[str, Any] = {}
+
+    @property
+    def runtime_info(self) -> dict:
+        return {
+            "backend": "llama.cpp",
+            "device_mode": self.device_config.mode,
+            "n_gpu_layers": self.n_gpu_layers,
+            "n_ctx": self.n_ctx,
+        }
 
     def _factory(self) -> Callable[..., Any]:
         if self._llama_factory is not None:
@@ -45,6 +59,23 @@ class LlamaCppEngine:
             ) from exc
         self._llama_factory = Llama
         return Llama
+
+    def _ensure_gpu_support(self) -> None:
+        if self.n_gpu_layers == 0:
+            return
+        checker = self._gpu_support_checker
+        if checker is None:
+            try:
+                from llama_cpp import llama_supports_gpu_offload
+                checker = llama_supports_gpu_offload
+            except ImportError:
+                checker = None
+        if checker is None or not checker():
+            raise EngineUnavailable(
+                f"{self.device_config.mode} mode requested, but this llama-cpp-python "
+                "build does not report GPU offload support. Install a GPU-enabled build "
+                "or select CPU mode."
+            )
 
     def _model_path(self, metadata: dict) -> Path:
         root = self.registry.root.resolve()
@@ -63,6 +94,7 @@ class LlamaCppEngine:
     def _load(self, name: str, metadata: dict) -> Any:
         if name not in self._instances:
             path = self._model_path(metadata)
+            self._ensure_gpu_support()
             try:
                 self._instances[name] = self._factory()(
                     model_path=str(path),
@@ -107,8 +139,6 @@ class LlamaCppEngine:
         return GenerateResult(model=request.model, response=response)
 
     def generate_stream(self, request: GenerateRequest) -> Iterator[str]:
-        # Validate/load and create the upstream stream before returning it so
-        # setup failures can still become an HTTP 503 response.
         model = self._registered_model(request)
         try:
             upstream = model.create_chat_completion(
