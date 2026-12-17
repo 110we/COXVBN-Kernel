@@ -157,6 +157,10 @@ def test_auto_mode_selects_hybrid_when_gpu_memory_is_limited(tmp_path, monkeypat
     monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
     monkeypatch.setenv("COXVBN_AUTO_HYBRID_GPU_LAYERS", "6")
     registry = make_registry(tmp_path)
+    (registry.root / "tiny.gguf").write_bytes(b"x" * 1)
+    # Sparse allocation keeps the fixture small while exercising the VRAM heuristic.
+    with (registry.root / "tiny.gguf").open("wb") as model_file:
+        model_file.truncate(4 * 1024**3)
     engine = LlamaCppEngine(
         registry, llama_factory=FakeLlama,
         gpu_support_checker=lambda: True,
