@@ -473,6 +473,7 @@ class LlamaCppEngine:
             model = self._registered_model(request)
             started = time.perf_counter()
             characters = 0
+            first_content_at = None
             try:
                 with self._inference_locks[request.model]:
                     upstream = model.create_chat_completion(
@@ -488,12 +489,15 @@ class LlamaCppEngine:
                         delta = choices[0].get("delta", {})
                         content = delta.get("content")
                         if isinstance(content, str) and content:
+                            if first_content_at is None:
+                                first_content_at = time.perf_counter()
                             characters += len(content)
                             yield content
                 elapsed = max(time.perf_counter() - started, 1e-9)
                 self._performance[request.model] = {
                     "elapsed_seconds": round(elapsed, 4),
                     "streamed_characters": characters,
+                    "time_to_first_content_seconds": round(first_content_at - started, 4) if first_content_at is not None else None,
                     "tokens_per_second": None,
                     "streaming": True,
                     "note": "Token throughput is not reported for streaming until backend token usage is available.",
