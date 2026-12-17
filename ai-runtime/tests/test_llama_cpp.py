@@ -195,3 +195,30 @@ def test_auto_mode_uses_cpu_when_gpu_memory_cannot_be_measured(tmp_path, monkeyp
     engine.generate(GenerateRequest("tiny", "hello"))
     assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 0
     assert engine.runtime_info["device_mode"] == "cpu"
+
+
+
+def test_auto_mode_retries_on_cpu_when_gpu_model_load_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
+    registry = make_registry(tmp_path)
+    calls = []
+
+    class GpuFailsOnce:
+        def __init__(self, **kwargs):
+            calls.append(kwargs["n_gpu_layers"])
+            if kwargs["n_gpu_layers"] != 0:
+                raise RuntimeError("GPU memory allocation failed")
+
+        def create_chat_completion(self, **kwargs):
+            return {"choices": [{"message": {"content": "cpu fallback"}}]}
+
+    engine = LlamaCppEngine(
+        registry, llama_factory=GpuFailsOnce,
+        gpu_support_checker=lambda: True,
+        gpu_memory_checker=lambda: 8 * 1024**3,
+    )
+    result = engine.generate(GenerateRequest("tiny", "hello"))
+    assert result.response == "cpu fallback"
+    assert calls == [-1, 0]
+    assert engine.runtime_info["device_mode"] == "cpu"
+    assert "retried successfully on CPU" in engine.runtime_info["selection_reason"]
