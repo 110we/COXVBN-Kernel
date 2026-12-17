@@ -55,7 +55,7 @@ async function refresh(){
   $('stats').textContent=JSON.stringify(d.metrics,null,2);
   $('models').innerHTML=d.models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.format||'GGUF')+'</td><td>'+esc(m.file_size_human||'未探测')+'</td><td>'+(m.loaded?'已加载':'未加载')+'</td><td>'+esc(m.device_mode||'—')+'</td><td><button data-action='+(m.loaded?'unload':'load')+' data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">'+(m.loaded?'卸载':'加载')+'</button></td></tr>').join('')||'<tr><td colspan="6">没有注册模型</td></tr>';
   const select=$('modelSelect'),old=select.value;select.innerHTML='<option value="">选择模型</option>'+d.models.map(m=>'<option value="'+esc(m.name)+'">'+esc(m.name)+'</option>').join('');select.value=old;
-  if(select.value)await loadModel(select.value);
+  
   $('updated').textContent='更新于 '+new Date().toLocaleTimeString();
  }catch(e){$('health').textContent='连接失败';$('updated').textContent=String(e)}
 }
