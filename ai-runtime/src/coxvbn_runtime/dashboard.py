@@ -53,7 +53,7 @@ async function refresh(){
   $('reason').textContent=d.runtime.selection_reason||'';
   $('hardware').textContent=JSON.stringify(d.runtime.hardware||{},null,2);
   $('stats').textContent=JSON.stringify(d.metrics,null,2);
-  $('models').innerHTML=d.models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.format||'GGUF')+'</td><td>'+esc(m.file_size_human||'未探测')+'</td><td>'+(m.loaded?'已加载':'未加载')+'</td><td>'+esc(m.device_mode||'—')+'</td><td><button data-action='+(m.loaded?'unload':'load')+' data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">'+(m.loaded?'卸载':'加载')+'</button></td></tr>').join('')||'<tr><td colspan="6">没有注册模型</td></tr>';
+  $('models').innerHTML=d.models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.format||'GGUF')+'</td><td>'+esc(m.file_size_human||'未探测')+'</td><td>'+(m.loaded?'已加载':'未加载')+'</td><td>'+esc(m.device_mode||'—')+'</td><td><button data-action='+(m.loaded?'unload':'load')+' data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">'+(m.loaded?'卸载':'加载')+'</button> <button data-action="warmup" data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">预热</button></td></tr>').join('')||'<tr><td colspan="6">没有注册模型</td></tr>';
   const select=$('modelSelect'),old=select.value;select.innerHTML='<option value="">选择模型</option>'+d.models.map(m=>'<option value="'+esc(m.name)+'">'+esc(m.name)+'</option>').join('');select.value=old;
   
   $('updated').textContent='更新于 '+new Date().toLocaleTimeString();
@@ -63,7 +63,7 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 async function loadModel(name,includeTensors=false){if(!name){$('modelInfo').textContent='尚未选择模型';return}try{const base='/api/dashboard/models/'+encodeURIComponent(name);const responses=await Promise.all([fetch(base),fetch(base+'/metadata?include_tensors='+includeTensors)]);const values=await Promise.all(responses.map(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);return d}));$('modelInfo').textContent=JSON.stringify({runtime:values[0],gguf_inspection:values[1]},null,2)}catch(e){$('modelInfo').textContent=String(e)}}
 $('modelSelect').addEventListener('change',e=>loadModel(e.target.value));
 $('tensorToggle').addEventListener('click',()=>loadModel($('modelSelect').value,true));
-$('models').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;b.disabled=true;try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(b.dataset.model)+'/'+b.dataset.action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);await refresh();if($('modelSelect').value===b.dataset.model)await loadModel(b.dataset.model)}catch(err){alert('操作失败：'+err)}finally{b.disabled=false}});
+$('models').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;b.disabled=true;try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(b.dataset.model)+'/'+b.dataset.action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);await refresh();if($('modelSelect').value===b.dataset.model)await loadModel(b.dataset.model);if(b.dataset.action==='warmup')alert('预热完成：'+(d.warmup_elapsed_seconds??'—')+' 秒')}catch(err){alert('操作失败：'+err)}finally{b.disabled=false}});
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
 
