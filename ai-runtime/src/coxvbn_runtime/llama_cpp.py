@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import time
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Any, Iterator
@@ -46,6 +47,9 @@ class LlamaCppEngine:
         self._hardware_snapshot = None
         self._loaded_at: dict[str, str] = {}
         self._performance: dict[str, dict] = {}
+        self._state_lock = threading.RLock()
+        self._active_uses: dict[str, int] = {}
+        self._last_used: dict[str, float] = {}
 
     @property
     def runtime_info(self) -> dict:
@@ -168,8 +172,38 @@ class LlamaCppEngine:
             raise EngineUnavailable("llama.cpp adapter currently accepts GGUF files only.")
         return candidate
 
+    def _max_loaded_models(self) -> int:
+        try:
+            value = int(os.getenv("COXVBN_MAX_LOADED_MODELS", "1"))
+        except ValueError as exc:
+            raise EngineUnavailable("COXVBN_MAX_LOADED_MODELS must be an integer.") from exc
+        if value < 1:
+            raise EngineUnavailable("COXVBN_MAX_LOADED_MODELS must be at least 1.")
+        return value
+
+    def _ensure_capacity(self, incoming_name: str) -> None:
+        limit = self._max_loaded_models()
+        while incoming_name not in self._instances and len(self._instances) >= limit:
+            candidates = [name for name in self._instances if self._active_uses.get(name, 0) == 0]
+            if not candidates:
+                raise EngineUnavailable(
+                    "Loaded-model limit reached and every loaded model is serving requests. "
+                    "Increase COXVBN_MAX_LOADED_MODELS or retry after requests finish."
+                )
+            victim = min(candidates, key=lambda name: self._last_used.get(name, 0.0))
+            self._instances.pop(victim, None)
+            self._active_devices.pop(victim, None)
+            self._loaded_at.pop(victim, None)
+            self._performance.pop(victim, None)
+            self._last_used.pop(victim, None)
+
     def _load(self, name: str, metadata: dict) -> Any:
+        with self._state_lock:
+            return self._load_unlocked(name, metadata)
+
+    def _load_unlocked(self, name: str, metadata: dict) -> Any:
         if name not in self._instances:
+            self._ensure_capacity(name)
             path = self._model_path(metadata)
             if self.device_config.mode == "auto":
                 config, reason = self._select_auto_device(path)
@@ -200,11 +234,13 @@ class LlamaCppEngine:
                     ) from fallback_exc
             self._instances[name] = instance
             self._loaded_at[name] = datetime.now(timezone.utc).isoformat()
+            self._last_used[name] = time.monotonic()
             self._active_devices[name] = {
                 "selected_mode": config.mode,
                 "n_gpu_layers": config.n_gpu_layers,
                 "reason": reason,
             }
+        self._last_used[name] = time.monotonic()
         return self._instances[name]
 
 
@@ -269,16 +305,19 @@ class LlamaCppEngine:
         return self.model_info(name)
 
     def unload_model(self, name: str) -> bool:
-        if name not in self._instances:
-            return False
-        self._instances.pop(name, None)
-        self._active_devices.pop(name, None)
-        self._loaded_at.pop(name, None)
-        self._performance.pop(name, None)
-        # Release Python references before asking the allocator to reclaim memory.
-        import gc
-        gc.collect()
-        return True
+        with self._state_lock:
+            if name not in self._instances:
+                return False
+            if self._active_uses.get(name, 0):
+                raise EngineUnavailable(f"Cannot unload '{name}' while inference requests are active.")
+            self._instances.pop(name, None)
+            self._active_devices.pop(name, None)
+            self._loaded_at.pop(name, None)
+            self._performance.pop(name, None)
+            self._last_used.pop(name, None)
+            import gc
+            gc.collect()
+            return True
 
     def _messages(self, request: GenerateRequest) -> list[dict[str, str]]:
         messages = []
@@ -293,34 +332,50 @@ class LlamaCppEngine:
             raise EngineUnavailable(f"Model is not registered: {request.model}")
         if metadata.get("format", "gguf").lower() != "gguf":
             raise EngineUnavailable("This backend supports GGUF model entries only.")
-        return self._load(request.model, metadata)
+        with self._state_lock:
+            model = self._load(request.model, metadata)
+            self._active_uses[request.model] = self._active_uses.get(request.model, 0) + 1
+            self._last_used[request.model] = time.monotonic()
+            return model
+
+    def _release_model(self, name: str) -> None:
+        with self._state_lock:
+            active = self._active_uses.get(name, 0)
+            if active <= 1:
+                self._active_uses.pop(name, None)
+            else:
+                self._active_uses[name] = active - 1
+            self._last_used[name] = time.monotonic()
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
         model = self._registered_model(request)
         started = time.perf_counter()
         try:
-            output = model.create_chat_completion(
-                messages=self._messages(request),
-                temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
-                max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
-            )
-            response = output["choices"][0]["message"]["content"]
-            elapsed = max(time.perf_counter() - started, 1e-9)
-            usage = output.get("usage", {}) if isinstance(output, dict) else {}
-            completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
-            self._performance[request.model] = {
-                "elapsed_seconds": round(elapsed, 4),
-                "prompt_tokens": usage.get("prompt_tokens") if isinstance(usage, dict) else None,
-                "completion_tokens": completion_tokens,
-                "tokens_per_second": round(completion_tokens / elapsed, 3)
-                    if isinstance(completion_tokens, (int, float)) else None,
-                "streaming": False,
-            }
-        except Exception as exc:
-            raise EngineUnavailable(f"llama.cpp inference failed: {exc}") from exc
-        if not isinstance(response, str):
-            raise EngineUnavailable("llama.cpp returned an invalid response payload.")
-        return GenerateResult(model=request.model, response=response)
+            try:
+                output = model.create_chat_completion(
+                    messages=self._messages(request),
+                    temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
+                    max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
+                )
+                response = output["choices"][0]["message"]["content"]
+                elapsed = max(time.perf_counter() - started, 1e-9)
+                usage = output.get("usage", {}) if isinstance(output, dict) else {}
+                completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+                self._performance[request.model] = {
+                    "elapsed_seconds": round(elapsed, 4),
+                    "prompt_tokens": usage.get("prompt_tokens") if isinstance(usage, dict) else None,
+                    "completion_tokens": completion_tokens,
+                    "tokens_per_second": round(completion_tokens / elapsed, 3)
+                        if isinstance(completion_tokens, (int, float)) else None,
+                    "streaming": False,
+                }
+            except Exception as exc:
+                raise EngineUnavailable(f"llama.cpp inference failed: {exc}") from exc
+            if not isinstance(response, str):
+                raise EngineUnavailable("llama.cpp returned an invalid response payload.")
+            return GenerateResult(model=request.model, response=response)
+        finally:
+            self._release_model(request.model)
 
     def generate_stream(self, request: GenerateRequest) -> Iterator[str]:
         model = self._registered_model(request)
@@ -332,6 +387,7 @@ class LlamaCppEngine:
                 stream=True,
             )
         except Exception as exc:
+            self._release_model(request.model)
             raise EngineUnavailable(f"llama.cpp streaming setup failed: {exc}") from exc
 
         def chunks() -> Iterator[str]:
@@ -357,5 +413,7 @@ class LlamaCppEngine:
                 }
             except Exception as exc:
                 raise EngineUnavailable(f"llama.cpp streaming inference failed: {exc}") from exc
+            finally:
+                self._release_model(request.model)
 
         return chunks()
