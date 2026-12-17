@@ -1,4 +1,4 @@
-"""HTTP API for COXVBN AI Runtime."""
+"""HTTP API and local dashboard for COXVBN AI Runtime."""
 import json
 import time
 from collections.abc import Iterator
@@ -6,9 +6,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from . import __version__
+from .dashboard import dashboard_response
 from .device import DeviceConfig
 from .engine import EngineUnavailable, GenerateRequest, InferenceEngine
 from .engine_factory import build_engine
+from .metrics import RuntimeMetrics
 from .registry import ModelRegistry
 
 
@@ -47,8 +49,57 @@ def _stream_engine(backend, request: GenerateRequest) -> Iterator[str]:
 
 def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | None = None) -> FastAPI:
     app = FastAPI(title="COXVBN AI Runtime", version=__version__)
+    app.state.metrics = RuntimeMetrics()
     models = registry or ModelRegistry()
     backend = engine if engine is not None else build_engine(models)
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard():
+        return dashboard_response()
+
+    @app.get("/api/dashboard/status")
+    def dashboard_status():
+        snapshot = app.state.metrics.snapshot()
+        runtime_info = getattr(backend, "runtime_info", {})
+        model_rows = []
+        loaded_count = 0
+        for item in models.list_models():
+            name = item.get("name")
+            if not isinstance(name, str):
+                continue
+            info_method = getattr(backend, "model_info", None)
+            info = info_method(name) if callable(info_method) else {}
+            path = (models.root / str(item.get("path", ""))).resolve()
+            try:
+                path.relative_to(models.root)
+                size = path.stat().st_size if path.is_file() else None
+            except (ValueError, OSError):
+                size = None
+            loaded = bool(info.get("loaded"))
+            loaded_count += int(loaded)
+            model_rows.append({
+                "name": name, "format": item.get("format", "gguf"),
+                "file_size_bytes": size,
+                "file_size_human": f"{size / (1024**3):.2f} GB" if size is not None else None,
+                "loaded": loaded,
+                "device_mode": (info.get("placement") or {}).get("selected_mode"),
+            })
+        return {
+            **snapshot, "runtime": runtime_info if isinstance(runtime_info, dict) else {},
+            "models": model_rows, "loaded_model_count": loaded_count,
+        }
+
+    @app.get("/api/dashboard/models/{name}")
+    def dashboard_model_info(name: str):
+        if models.get(name) is None:
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        info_method = getattr(backend, "model_info", None)
+        if not callable(info_method):
+            return {"name": name, "loaded": False, "detail": "Backend does not expose model introspection."}
+        try:
+            return info_method(name)
+        except EngineUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/health")
     def health():
@@ -107,23 +158,32 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         request = GenerateRequest(body.model, body.prompt, body.system)
         if body.stream:
             chunks = _stream_engine(backend, request)
+            started = app.state.metrics.begin()
 
             def ollama_events():
-                for chunk in chunks:
+                failed = True
+                try:
+                    for chunk in chunks:
+                        yield json.dumps(
+                            {"model": body.model, "response": chunk, "done": False},
+                            ensure_ascii=False,
+                        ) + "\n"
                     yield json.dumps(
-                        {"model": body.model, "response": chunk, "done": False},
+                        {"model": body.model, "response": "", "done": True},
                         ensure_ascii=False,
                     ) + "\n"
-                yield json.dumps(
-                    {"model": body.model, "response": "", "done": True},
-                    ensure_ascii=False,
-                ) + "\n"
+                    failed = False
+                finally:
+                    app.state.metrics.finish(started, body.model, failed=failed)
 
             return StreamingResponse(ollama_events(), media_type="application/x-ndjson")
+        started = app.state.metrics.begin()
         try:
             result = backend.generate(request)
         except EngineUnavailable as exc:
+            app.state.metrics.finish(started, body.model, failed=True)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        app.state.metrics.finish(started, body.model)
         return {"model": result.model, "response": result.response, "done": result.done}
 
     @app.post("/v1/chat/completions")
@@ -135,31 +195,40 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         request = GenerateRequest(body.model, prompt, system)
         if body.stream:
             chunks = _stream_engine(backend, request)
+            started = app.state.metrics.begin()
             completion_id = "coxvbn-" + str(int(time.time() * 1000))
 
             def openai_events():
-                for chunk in chunks:
-                    payload = {
+                failed = True
+                try:
+                    for chunk in chunks:
+                        payload = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "model": body.model,
+                            "choices": [{"index": 0, "delta": {"content": chunk}, "finish_reason": None}],
+                        }
+                        yield "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+                    final_payload = {
                         "id": completion_id,
                         "object": "chat.completion.chunk",
                         "model": body.model,
-                        "choices": [{"index": 0, "delta": {"content": chunk}, "finish_reason": None}],
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
                     }
-                    yield "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
-                final_payload = {
-                    "id": completion_id,
-                    "object": "chat.completion.chunk",
-                    "model": body.model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                }
-                yield "data: " + json.dumps(final_payload, ensure_ascii=False) + "\n\n"
-                yield "data: [DONE]\n\n"
+                    yield "data: " + json.dumps(final_payload, ensure_ascii=False) + "\n\n"
+                    yield "data: [DONE]\n\n"
+                    failed = False
+                finally:
+                    app.state.metrics.finish(started, body.model, failed=failed)
 
             return StreamingResponse(openai_events(), media_type="text/event-stream")
+        started = app.state.metrics.begin()
         try:
             result = backend.generate(request)
         except EngineUnavailable as exc:
+            app.state.metrics.finish(started, body.model, failed=True)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        app.state.metrics.finish(started, body.model)
         return {"id": "coxvbn-local-completion", "object": "chat.completion", "model": result.model,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": result.response},
                              "finish_reason": "stop"}]}
