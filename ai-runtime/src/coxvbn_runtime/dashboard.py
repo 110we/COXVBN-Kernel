@@ -50,7 +50,7 @@ async function refresh(){
   $('backend').textContent=d.runtime.backend||'未配置';$('device').textContent=d.runtime.device_mode||d.runtime.mode||'未知';
   $('platform').textContent=d.process.platform+' / Python '+d.process.python;
   $('performance').textContent=d.metrics.last_tokens_per_second==null?'暂无':d.metrics.last_tokens_per_second.toFixed(2)+' tok/s';
-  $('reason').textContent=d.runtime.selection_reason||'';
+  $('reason').textContent=(d.runtime.selection_reason||'')+' · 模型驻留文件：'+(d.runtime.loaded_model_file_bytes??0)+' bytes / 预算：'+(d.runtime.model_memory_budget_bytes??'未设置')+' bytes（按 GGUF 文件大小估算，不代表实际 RAM/VRAM）';
   $('hardware').textContent=JSON.stringify(d.runtime.hardware||{},null,2);
   $('stats').textContent=JSON.stringify(d.metrics,null,2);
   $('models').innerHTML=d.models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.format||'GGUF')+'</td><td>'+esc(m.file_size_human||'未探测')+'</td><td>'+(m.loaded?'已加载':'未加载')+'</td><td>'+esc(m.device_mode||'—')+'</td><td><button data-action='+(m.loaded?'unload':'load')+' data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">'+(m.loaded?'卸载':'加载')+'</button> <button data-action="warmup" data-model='+esc(m.name)+' style="padding:6px 9px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">预热</button></td></tr>').join('')||'<tr><td colspan="6">没有注册模型</td></tr>';
