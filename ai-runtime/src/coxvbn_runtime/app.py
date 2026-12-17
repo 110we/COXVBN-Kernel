@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from . import __version__
+from .device import DeviceConfig
 from .engine import EngineUnavailable, GenerateRequest, InferenceEngine
 from .engine_factory import build_engine
 from .registry import ModelRegistry
@@ -52,6 +53,20 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "coxvbn-ai-runtime"}
+
+    @app.get("/api/runtime")
+    def runtime_info():
+        try:
+            device = DeviceConfig.from_env()
+            device_data = {"mode": device.mode, "n_gpu_layers": device.n_gpu_layers}
+        except ValueError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        backend_info = getattr(backend, "runtime_info", None)
+        return {
+            "service": "coxvbn-ai-runtime",
+            "backend": backend_info.get("backend") if isinstance(backend_info, dict) else type(backend).__name__,
+            "device": backend_info if isinstance(backend_info, dict) else device_data,
+        }
 
     @app.get("/api/version")
     def version():
