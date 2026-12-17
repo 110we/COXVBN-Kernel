@@ -37,12 +37,20 @@ class RuntimeMetrics:
         self.last_request_at = datetime.now(timezone.utc).isoformat()
 
     def snapshot(self) -> dict:
+        rss_bytes = None
+        # Linux exposes current resident pages through procfs; use that before
+        # falling back to the platform's peak-RSS counter.
         try:
-            import resource
-            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            rss_bytes = int(rss * (1 if sys.platform == "darwin" else 1024))
-        except (ImportError, OSError, AttributeError):
-            rss_bytes = None
+            with open("/proc/self/statm", encoding="ascii") as statm:
+                resident_pages = int(statm.read().split()[1])
+            rss_bytes = resident_pages * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, IndexError, AttributeError):
+            try:
+                import resource
+                rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                rss_bytes = int(rss * (1 if sys.platform == "darwin" else 1024))
+            except (ImportError, OSError, AttributeError):
+                pass
         return {
             "uptime_seconds": round(time.monotonic() - self.started_monotonic, 2),
             "started_at": self.started_at,
