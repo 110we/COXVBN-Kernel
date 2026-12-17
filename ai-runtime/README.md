@@ -1,28 +1,61 @@
 # COXVBN AI Runtime
 
-An independent, Ollama-inspired AI model serving service. This service is separate from the AArch64 kernel build.
+An independent, Ollama-inspired AI model serving service. It is separate from the AArch64 kernel build.
 
-## M0 foundation
-- FastAPI HTTP service and health/version endpoints.
+## M0: API and runtime foundation
+
+- FastAPI service, health/version and model-list endpoints.
 - Local JSON model registry (metadata only).
 - Pluggable inference-engine contract.
-- Ollama-shaped model listing/generation routes.
-- OpenAI-compatible model listing/chat-completions route shape.
-- Explicit 503 when no real inference backend is configured; no fabricated output.
+- Ollama-shaped `/api/tags` and `/api/generate` routes.
+- OpenAI-compatible `/v1/models` and `/v1/chat/completions` route shape.
+- Explicit 503 when no real inference backend is configured.
 
-Not yet implemented: model download/import, real llama.cpp/vLLM/SGLang adapters, streaming, multimodal inference, GPU scheduling, authentication, quotas, and production deployment.
+## M1: first real inference backend
 
-## Run
+The optional `llama.cpp` adapter loads local GGUF files using `llama-cpp-python`. It validates that model paths remain inside the configured model directory, lazy-loads each registered model once, and exposes configurable context/GPU-layer/token settings.
+
+Install:
+```bash
+pip install -e ".[llama-cpp,dev]"
+```
+
+Create `models/registry.json`:
+```json
+{
+  "models": [
+    {
+      "name": "your-model",
+      "format": "gguf",
+      "path": "your-model.gguf"
+    }
+  ]
+}
+```
+Place the GGUF file inside `models/`, then start:
+```bash
+COXVBN_MODEL_DIR=./models \
+COXVBN_ENGINE=llama_cpp \
+COXVBN_N_CTX=4096 \
+COXVBN_N_GPU_LAYERS=0 \
+uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
+```
+
+For CPU-only use, keep `COXVBN_N_GPU_LAYERS=0`. GPU offload depends on how llama-cpp-python was built and on the host's hardware/drivers. The adapter currently provides non-streaming text chat only. Model downloads, streaming, multimodal inputs, GPU auto-detection and multi-model resource scheduling are not implemented yet.
+
+## Development
+
 Python 3.11+:
 ```bash
 cd ai-runtime
 python -m venv .venv
 . .venv/bin/activate
 pip install -e ".[dev]"
-COXVBN_MODEL_DIR=./models uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
+pytest -q
 ```
 
 ## Architecture
-Client APIs -> HTTP layer -> runtime coordinator -> model registry + inference adapter -> llama.cpp / vLLM / SGLang / other backend.
 
-The runtime owns metadata, lifecycle, API compatibility, policy and observability. Backends own tokenization and tensor inference. Bind to loopback by default; require authentication and quotas before remote exposure.
+Client APIs -> HTTP layer -> runtime coordinator -> model registry + inference adapter -> llama.cpp / future vLLM, SGLang or other backends.
+
+The runtime owns model metadata, lifecycle, API compatibility, policy and observability. Backends own tokenization and tensor inference. Bind to loopback by default; require authentication, quotas and transport security before remote exposure.
