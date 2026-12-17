@@ -56,7 +56,7 @@ def test_hybrid_mode_requires_positive_gpu_layer_count(monkeypatch):
 
 def test_invalid_device_mode_is_rejected(monkeypatch):
     monkeypatch.setenv("COXVBN_DEVICE_MODE", "tpu")
-    with pytest.raises(ValueError, match="cpu, gpu, or hybrid"):
+    with pytest.raises(ValueError, match="cpu, gpu, hybrid, or auto"):
         DeviceConfig.from_env()
 
 
@@ -137,3 +137,57 @@ def test_non_gguf_model_is_rejected(tmp_path):
     engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
     with pytest.raises(EngineUnavailable, match="GGUF"):
         engine.generate(GenerateRequest("other", "hello"))
+
+
+
+def test_auto_mode_selects_gpu_when_memory_is_sufficient(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama,
+        gpu_support_checker=lambda: True,
+        gpu_memory_checker=lambda: 8 * 1024**3,
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == -1
+    assert engine.runtime_info["device_mode"] == "gpu"
+
+
+def test_auto_mode_selects_hybrid_when_gpu_memory_is_limited(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
+    monkeypatch.setenv("COXVBN_AUTO_HYBRID_GPU_LAYERS", "6")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama,
+        gpu_support_checker=lambda: True,
+        gpu_memory_checker=lambda: 3 * 1024**3,
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 6
+    assert engine.runtime_info["device_mode"] == "hybrid"
+
+
+def test_auto_mode_falls_back_to_cpu_without_gpu_support(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama,
+        gpu_support_checker=lambda: False,
+        gpu_memory_checker=lambda: 8 * 1024**3,
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 0
+    assert engine.runtime_info["device_mode"] == "cpu"
+
+
+def test_auto_mode_uses_cpu_when_gpu_memory_cannot_be_measured(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_DEVICE_MODE", "auto")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(
+        registry, llama_factory=FakeLlama,
+        gpu_support_checker=lambda: True,
+        gpu_memory_checker=lambda: None,
+    )
+    engine.generate(GenerateRequest("tiny", "hello"))
+    assert engine._instances["tiny"].kwargs["n_gpu_layers"] == 0
+    assert engine.runtime_info["device_mode"] == "cpu"
