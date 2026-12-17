@@ -44,7 +44,7 @@ async function refresh(){
   const r=await fetch('/api/dashboard/status',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
   const d=await r.json();last=d;
   $('health').innerHTML='<span class="dot"></span>运行中';$('uptime').textContent='运行 '+fmtTime(d.uptime_seconds);
-  $('modelCount').textContent=d.models.length;$('loadedCount').textContent=d.loaded_model_count+' 个已加载';
+  $('modelCount').textContent=d.models.length;$('loadedCount').textContent=d.loaded_model_count+' 个已加载 / 上限 '+(d.runtime.max_loaded_models??'—');
   $('requests').textContent=d.metrics.completed_requests;$('active').textContent='当前并发 '+d.metrics.active_requests+' · 失败 '+d.metrics.failed_requests;
   $('memory').textContent=fmtBytes(d.process.memory_rss_bytes);$('pid').textContent='PID '+d.process.pid;
   $('backend').textContent=d.runtime.backend||'未配置';$('device').textContent=d.runtime.device?.device_mode||d.runtime.device?.mode||'未知';
