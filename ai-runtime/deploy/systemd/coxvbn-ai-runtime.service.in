@@ -1,0 +1,17 @@
+[Unit]
+Description=COXVBN AI Runtime (headless API service)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=@INSTALL_DIR@
+EnvironmentFile=-@ENV_FILE@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@VENV_DIR@/bin/uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target
