@@ -12,6 +12,11 @@ class FakeLlama:
         self.kwargs = kwargs
 
     def create_chat_completion(self, **kwargs):
+        if kwargs.get("stream"):
+            return iter([
+                {"choices": [{"delta": {"content": "hello "}}]},
+                {"choices": [{"delta": {"content": "world"}}]},
+            ])
         return {"choices": [{"message": {"content": "local response"}}]}
 
 
@@ -34,6 +39,12 @@ def test_llama_cpp_adapter_loads_and_generates(tmp_path):
     assert result.response == "local response"
     assert result.model == "tiny"
     assert len(engine._instances) == 1
+
+
+def test_llama_cpp_adapter_streams_chunks(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    assert list(engine.generate_stream(GenerateRequest("tiny", "hello"))) == ["hello ", "world"]
 
 
 def test_model_path_cannot_escape_model_root(tmp_path):
