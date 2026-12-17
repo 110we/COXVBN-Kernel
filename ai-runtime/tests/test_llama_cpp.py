@@ -282,3 +282,56 @@ def test_stream_does_not_pin_model_until_consumed(tmp_path):
     assert engine._active_uses.get("tiny", 0) == 0
     assert list(stream) == ["hello ", "world"]
     assert engine._active_uses.get("tiny", 0) == 0
+
+
+
+def test_runtime_tuning_parameters_are_passed_and_reported(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_N_BATCH", "256")
+    monkeypatch.setenv("COXVBN_N_UBATCH", "64")
+    monkeypatch.setenv("COXVBN_N_THREADS", "3")
+    monkeypatch.setenv("COXVBN_N_THREADS_BATCH", "2")
+    monkeypatch.setenv("COXVBN_USE_MMAP", "false")
+    monkeypatch.setenv("COXVBN_USE_MLOCK", "true")
+    monkeypatch.setenv("COXVBN_OFFLOAD_KQV", "false")
+    monkeypatch.setenv("COXVBN_FLASH_ATTN", "true")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    engine.load_model("tiny")
+    kwargs = engine._instances["tiny"].kwargs
+    assert kwargs["n_batch"] == 256
+    assert kwargs["n_ubatch"] == 64
+    assert kwargs["n_threads"] == 3
+    assert kwargs["n_threads_batch"] == 2
+    assert kwargs["use_mmap"] is False
+    assert kwargs["use_mlock"] is True
+    assert kwargs["offload_kqv"] is False
+    assert kwargs["flash_attn"] is True
+    info = engine.model_info("tiny")["runtime_parameters"]
+    assert info["n_batch"] == 256
+    assert info["flash_attn"] is True
+
+
+def test_runtime_tuning_filters_unsupported_constructor_parameters(tmp_path):
+    registry = make_registry(tmp_path)
+    calls = []
+
+    class OlderLlama:
+        def __init__(self, model_path, n_ctx, n_gpu_layers, verbose=False):
+            calls.append({"model_path": model_path, "n_ctx": n_ctx,
+                          "n_gpu_layers": n_gpu_layers, "verbose": verbose})
+
+        def create_chat_completion(self, **kwargs):
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    engine = LlamaCppEngine(registry, llama_factory=OlderLlama)
+    engine.load_model("tiny")
+    assert set(calls[0]) == {"model_path", "n_ctx", "n_gpu_layers", "verbose"}
+    assert "n_batch" not in engine.model_info("tiny")["runtime_parameters"]
+
+
+def test_invalid_runtime_tuning_values_are_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_N_BATCH", "0")
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    with pytest.raises(EngineUnavailable, match="COXVBN_N_BATCH"):
+        engine.load_model("tiny")
