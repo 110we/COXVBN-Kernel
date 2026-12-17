@@ -29,7 +29,7 @@ def post_json(url: str, payload: dict, timeout: float):
 
 def warmup(base_url: str, model: str, timeout: float) -> dict:
     with post_json(
-        f"{base_url}/api/dashboard/models/{quote(model, safe="")}/warmup", {}, timeout
+        f"{base_url}/api/dashboard/models/{quote(model, safe='')}/warmup", {}, timeout
     ) as response:
         return json.loads(response.read().decode("utf-8"))
 
