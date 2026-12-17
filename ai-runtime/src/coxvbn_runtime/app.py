@@ -140,7 +140,11 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         method = getattr(backend, "unload_model", None)
         if not callable(method):
             raise HTTPException(status_code=501, detail="The configured backend does not support explicit model unloading")
-        return {"status": "unloaded" if method(name) else "already_unloaded", "name": name}
+        try:
+            unloaded = method(name)
+        except EngineUnavailable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"status": "unloaded" if unloaded else "already_unloaded", "name": name}
 
     @app.get("/health")
     def health():
