@@ -335,3 +335,14 @@ def test_invalid_runtime_tuning_values_are_rejected(tmp_path, monkeypatch):
     engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
     with pytest.raises(EngineUnavailable, match="COXVBN_N_BATCH"):
         engine.load_model("tiny")
+
+
+def test_on_demand_warmup_loads_model_and_records_elapsed_time(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    result = engine.warmup_model("tiny")
+    assert result["status"] == "warmed"
+    assert result["model"] == "tiny"
+    assert result["warmup_elapsed_seconds"] >= 0
+    assert engine.model_info("tiny")["performance"]["warmup_elapsed_seconds"] >= 0
+    assert engine._active_uses.get("tiny", 0) == 0
