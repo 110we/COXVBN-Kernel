@@ -49,7 +49,7 @@ def inspect_gguf(path: Path, *, include_tensors: bool = False) -> dict:
             if include_tensors:
                 tensor_rows.append({
                     "name": tensor.name,
-                    "shape": [int(x) for x in tensor.shape.tolist()],
+                    "shape": [int(x) for x in _json_value(tensor.shape, array_limit=limit)],
                     "elements": int(tensor.n_elements),
                     "bytes": int(tensor.n_bytes),
                     "quantization": tensor_type,
