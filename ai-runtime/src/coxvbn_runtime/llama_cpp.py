@@ -254,6 +254,25 @@ class LlamaCppEngine:
             "performance": self._performance.get(name),
         }
 
+    def load_model(self, name: str) -> dict:
+        metadata = self.registry.get(name)
+        if metadata is None:
+            raise EngineUnavailable(f"Model is not registered: {name}")
+        self._load(name, metadata)
+        return self.model_info(name)
+
+    def unload_model(self, name: str) -> bool:
+        if name not in self._instances:
+            return False
+        self._instances.pop(name, None)
+        self._active_devices.pop(name, None)
+        self._loaded_at.pop(name, None)
+        self._performance.pop(name, None)
+        # Release Python references before asking the allocator to reclaim memory.
+        import gc
+        gc.collect()
+        return True
+
     def _messages(self, request: GenerateRequest) -> list[dict[str, str]]:
         messages = []
         if request.system:
