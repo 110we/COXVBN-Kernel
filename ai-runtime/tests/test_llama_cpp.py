@@ -273,3 +273,12 @@ def test_active_model_is_not_unloaded_or_evicted(tmp_path, monkeypatch):
         engine.generate(GenerateRequest("second", "hello"))
     engine._release_model("tiny")
     assert engine.unload_model("tiny") is True
+
+
+def test_stream_does_not_pin_model_until_consumed(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    stream = engine.generate_stream(GenerateRequest("tiny", "hello"))
+    assert engine._active_uses.get("tiny", 0) == 0
+    assert list(stream) == ["hello ", "world"]
+    assert engine._active_uses.get("tiny", 0) == 0
