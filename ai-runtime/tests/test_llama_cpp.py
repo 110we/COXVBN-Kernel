@@ -236,3 +236,40 @@ def test_model_info_reports_runtime_compatibility_and_lifecycle(tmp_path):
     assert loaded["runtime_parameters"]["n_ctx"] == engine.n_ctx
     assert engine.unload_model("tiny") is True
     assert engine.unload_model("tiny") is False
+
+
+def test_loaded_model_limit_evicts_least_recently_used(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_MAX_LOADED_MODELS", "1")
+    registry = make_registry(tmp_path)
+    (registry.root / "second.gguf").write_bytes(b"second fixture")
+    registry.manifest.write_text(
+        '{"models":[{"name":"tiny","format":"gguf","path":"tiny.gguf"},'
+        '{"name":"second","format":"gguf","path":"second.gguf"}]}',
+        encoding="utf-8",
+    )
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    engine.load_model("tiny")
+    engine.load_model("second")
+    assert set(engine._instances) == {"second"}
+    assert engine.runtime_info["loaded_models"] == 1
+    assert engine.runtime_info["max_loaded_models"] == 1
+
+
+def test_active_model_is_not_unloaded_or_evicted(tmp_path, monkeypatch):
+    monkeypatch.setenv("COXVBN_MAX_LOADED_MODELS", "1")
+    registry = make_registry(tmp_path)
+    (registry.root / "second.gguf").write_bytes(b"second fixture")
+    registry.manifest.write_text(
+        '{"models":[{"name":"tiny","format":"gguf","path":"tiny.gguf"},'
+        '{"name":"second","format":"gguf","path":"second.gguf"}]}',
+        encoding="utf-8",
+    )
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    active = engine._registered_model(GenerateRequest("tiny", "hello"))
+    assert active is engine._instances["tiny"]
+    with pytest.raises(EngineUnavailable, match="active"):
+        engine.unload_model("tiny")
+    with pytest.raises(EngineUnavailable, match="every loaded model"):
+        engine.generate(GenerateRequest("second", "hello"))
+    engine._release_model("tiny")
+    assert engine.unload_model("tiny") is True
