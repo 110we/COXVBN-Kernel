@@ -8,7 +8,8 @@ from pathlib import Path
 
 class ModelRegistry:
     def __init__(self, manifest: Path | None = None):
-        root = Path(os.environ.get("COXVBN_MODEL_DIR", "./models"))
+        configured_root = os.environ.get("COXVBN_MODEL_DIR")
+        root = Path(configured_root) if configured_root else (manifest.parent if manifest else Path("./models"))
         self.root = root.resolve()
         self.manifest = (manifest or self.root / "registry.json").resolve()
         self.manifest.parent.mkdir(parents=True, exist_ok=True)
