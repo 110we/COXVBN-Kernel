@@ -1,5 +1,9 @@
 """HTTP API for COXVBN AI Runtime."""
+import json
+import time
+from collections.abc import Iterator
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from . import __version__
 from .engine import EngineUnavailable, GenerateRequest, InferenceEngine
@@ -28,6 +32,16 @@ class ChatBody(BaseModel):
 class RegisterModelBody(BaseModel):
     name: str
     path: str
+
+
+def _stream_engine(backend, request: GenerateRequest) -> Iterator[str]:
+    method = getattr(backend, "generate_stream", None)
+    if not callable(method):
+        raise HTTPException(status_code=501, detail="The configured inference engine does not support streaming")
+    try:
+        return iter(method(request))
+    except EngineUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | None = None) -> FastAPI:
@@ -73,26 +87,62 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
 
     @app.post("/api/generate")
     def generate(body: GenerateBody):
-        if body.stream:
-            raise HTTPException(status_code=501, detail="Streaming is not implemented yet")
         if models.get(body.model) is None:
             raise HTTPException(status_code=404, detail=f"Model not registered: {body.model}")
+        request = GenerateRequest(body.model, body.prompt, body.system)
+        if body.stream:
+            chunks = _stream_engine(backend, request)
+
+            def ollama_events():
+                for chunk in chunks:
+                    yield json.dumps(
+                        {"model": body.model, "response": chunk, "done": False},
+                        ensure_ascii=False,
+                    ) + "\n"
+                yield json.dumps(
+                    {"model": body.model, "response": "", "done": True},
+                    ensure_ascii=False,
+                ) + "\n"
+
+            return StreamingResponse(ollama_events(), media_type="application/x-ndjson")
         try:
-            result = backend.generate(GenerateRequest(body.model, body.prompt, body.system))
+            result = backend.generate(request)
         except EngineUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"model": result.model, "response": result.response, "done": result.done}
 
     @app.post("/v1/chat/completions")
     def chat(body: ChatBody):
-        if body.stream:
-            raise HTTPException(status_code=501, detail="Streaming is not implemented yet")
         if models.get(body.model) is None:
             raise HTTPException(status_code=404, detail=f"Model not registered: {body.model}")
         system = "\n".join(m.content for m in body.messages if m.role == "system") or None
         prompt = "\n".join(f"{m.role}: {m.content}" for m in body.messages if m.role != "system")
+        request = GenerateRequest(body.model, prompt, system)
+        if body.stream:
+            chunks = _stream_engine(backend, request)
+            completion_id = "coxvbn-" + str(int(time.time() * 1000))
+
+            def openai_events():
+                for chunk in chunks:
+                    payload = {
+                        "id": completion_id,
+                        "object": "chat.completion.chunk",
+                        "model": body.model,
+                        "choices": [{"index": 0, "delta": {"content": chunk}, "finish_reason": None}],
+                    }
+                    yield "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+                final_payload = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "model": body.model,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                }
+                yield "data: " + json.dumps(final_payload, ensure_ascii=False) + "\n\n"
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(openai_events(), media_type="text/event-stream")
         try:
-            result = backend.generate(GenerateRequest(body.model, prompt, system))
+            result = backend.generate(request)
         except EngineUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"id": "coxvbn-local-completion", "object": "chat.completion", "model": result.model,
