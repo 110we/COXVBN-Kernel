@@ -104,6 +104,23 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         except EngineUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    @app.get("/api/dashboard/models/{name}/metadata")
+    def dashboard_model_metadata(name: str, include_tensors: bool = False):
+        item = models.get(name)
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        from .metadata import inspect_gguf
+        try:
+            path = (models.root / str(item.get("path", ""))).resolve()
+            path.relative_to(models.root)
+            if not path.is_file() or path.suffix.lower() != ".gguf":
+                raise ValueError("Registered model path is not a valid GGUF file.")
+            return inspect_gguf(path, include_tensors=include_tensors)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     @app.post("/api/dashboard/models/{name}/load")
     def dashboard_load_model(name: str):
         if models.get(name) is None:
