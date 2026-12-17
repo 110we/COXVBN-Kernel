@@ -361,6 +361,37 @@ class LlamaCppEngine:
         self._load(name, metadata)
         return self.model_info(name)
 
+    def warmup_model(self, name: str) -> dict:
+        """Load a model and run a tiny non-user warmup completion on demand."""
+        metadata = self.registry.get(name)
+        if metadata is None:
+            raise EngineUnavailable(f"Model is not registered: {name}")
+        model = self._registered_model(GenerateRequest(name, ""))
+        started = time.perf_counter()
+        try:
+            with self._inference_locks[name]:
+                model.create_chat_completion(
+                    messages=[{"role": "user", "content": " "}],
+                    temperature=0.0,
+                    max_tokens=1,
+                )
+            elapsed = max(time.perf_counter() - started, 1e-9)
+            result = {
+                "status": "warmed",
+                "model": name,
+                "warmup_elapsed_seconds": round(elapsed, 4),
+                "note": "One-token warmup; this is not a quality or throughput benchmark.",
+            }
+            self._performance[name] = {
+                **(self._performance.get(name) or {}),
+                "warmup_elapsed_seconds": result["warmup_elapsed_seconds"],
+            }
+            return result
+        except Exception as exc:
+            raise EngineUnavailable(f"Model warmup failed for '{name}': {exc}") from exc
+        finally:
+            self._release_model(name)
+
     def unload_model(self, name: str) -> bool:
         with self._state_lock:
             if name not in self._instances:
