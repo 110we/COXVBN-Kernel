@@ -30,7 +30,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a0d11;border:1px so
 </section>
 <section class="panel"><h2>运行引擎与硬件</h2><div class="row"><div><div class="label">推理后端</div><div id="backend">—</div></div><div><div class="label">设备模式</div><div id="device">—</div></div><div><div class="label">运行环境</div><div id="platform">—</div></div><div><div class="label">最近性能</div><div id="performance">—</div></div></div><p class="small" id="reason"></p><pre id="hardware">等待数据…</pre></section>
 <section class="panel"><h2>模型列表 / 加载状态</h2><table><thead><tr><th>模型</th><th>格式</th><th>文件</th><th>状态</th><th>运行设备</th><th>操作</th></tr></thead><tbody id="models"><tr><td colspan="5">加载中…</td></tr></tbody></table></section>
-<section class="panel"><h2>模型参数与 GGUF 元数据</h2><p class="small">选择已加载模型后显示运行参数和后端可读取的完整 GGUF 元数据。未加载模型不会为了展示而强制加载。</p><select id="modelSelect" style="max-width:100%;padding:9px;background:#0a0d11;color:var(--text);border:1px solid var(--line);border-radius:7px"><option value="">选择模型</option></select><pre id="modelInfo">尚未选择模型</pre></section>
+<section class="panel"><h2>模型参数与 GGUF 元数据</h2><p class="small">选择已加载模型后显示运行参数和后端可读取的完整 GGUF 元数据。未加载模型不会为了展示而强制加载。</p><button id="tensorToggle" style="margin-left:8px;padding:8px;background:#182433;color:#e7edf5;border:1px solid #34475b;border-radius:6px">读取完整张量清单</button><select id="modelSelect" style="max-width:100%;padding:9px;background:#0a0d11;color:var(--text);border:1px solid var(--line);border-radius:7px"><option value="">选择模型</option></select><pre id="modelInfo">尚未选择模型</pre></section>
 <section class="panel"><h2>运行统计</h2><pre id="stats">等待数据…</pre></section>
 <p class="small">本面板由 COXVBN Runtime 本地提供，无第三方前端依赖。默认仅监听本机回环地址。</p>
 </main>
@@ -60,8 +60,8 @@ async function refresh(){
  }catch(e){$('health').textContent='连接失败';$('updated').textContent=String(e)}
 }
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function loadModel(name){if(!name){$('modelInfo').textContent='尚未选择模型';return}try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(name));$('modelInfo').textContent=JSON.stringify(await r.json(),null,2)}catch(e){$('modelInfo').textContent=String(e)}}
-$('modelSelect').addEventListener('change',e=>loadModel(e.target.value));
+async function loadModel(name,includeTensors=false){if(!name){$('modelInfo').textContent='尚未选择模型';return}try{const base='/api/dashboard/models/'+encodeURIComponent(name);const responses=await Promise.all([fetch(base),fetch(base+'/metadata?include_tensors='+includeTensors)]);const values=await Promise.all(responses.map(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);return d}));$('modelInfo').textContent=JSON.stringify({runtime:values[0],gguf_inspection:values[1]},null,2)}catch(e){$('modelInfo').textContent=String(e)}}
+$('modelSelect').addEventListener('change',e=>loadModel(e.target.value));\n$('tensorToggle').addEventListener('click',()=>loadModel($('modelSelect').value,true));
 $('models').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;b.disabled=true;try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(b.dataset.model)+'/'+b.dataset.action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);await refresh();if($('modelSelect').value===b.dataset.model)await loadModel(b.dataset.model)}catch(err){alert('操作失败：'+err)}finally{b.disabled=false}});
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
