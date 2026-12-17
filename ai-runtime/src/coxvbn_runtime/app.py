@@ -2,7 +2,8 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from . import __version__
-from .engine import EngineUnavailable, GenerateRequest, InferenceEngine, UnavailableEngine
+from .engine import EngineUnavailable, GenerateRequest, InferenceEngine
+from .engine_factory import build_engine
 from .registry import ModelRegistry
 
 
@@ -27,7 +28,7 @@ class ChatBody(BaseModel):
 def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | None = None) -> FastAPI:
     app = FastAPI(title="COXVBN AI Runtime", version=__version__)
     models = registry or ModelRegistry()
-    backend = engine or UnavailableEngine()
+    backend = engine if engine is not None else build_engine(models)
 
     @app.get("/health")
     def health():
