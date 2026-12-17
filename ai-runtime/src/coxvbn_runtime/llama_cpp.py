@@ -41,22 +41,24 @@ class LlamaCppEngine:
         self._gpu_memory_checker = gpu_memory_checker
         self._instances: dict[str, Any] = {}
         self._active_devices: dict[str, dict] = {}
+        self._hardware_snapshot = None
 
     @property
     def runtime_info(self) -> dict:
         active = next(iter(self._active_devices.values()), None)
+        snapshot = self._snapshot() if self.device_config.mode == "auto" else None
         return {
             "backend": "llama.cpp",
             "requested_mode": self.device_config.mode,
             "device_mode": active["selected_mode"] if active else ("pending" if self.device_config.mode == "auto" else self.device_config.mode),
             "n_gpu_layers": active["n_gpu_layers"] if active else (None if self.device_config.mode == "auto" else self.n_gpu_layers),
             "hardware": ({
-                "platform": probe_hardware().platform,
-                "accelerator": probe_hardware().accelerator,
-                "free_vram_bytes": probe_hardware().free_vram_bytes,
-                "available_ram_bytes": probe_hardware().available_ram_bytes,
-                "probe_note": probe_hardware().probe_note,
-            } if self.device_config.mode == "auto" else None),
+                "platform": snapshot.platform,
+                "accelerator": snapshot.accelerator,
+                "free_vram_bytes": snapshot.free_vram_bytes,
+                "available_ram_bytes": snapshot.available_ram_bytes,
+                "probe_note": snapshot.probe_note,
+            } if snapshot else None),
             "selection_reason": active["reason"] if active else (
                 "Automatic placement is resolved when a model is first loaded."
                 if self.device_config.mode == "auto" else "Explicit device mode."
@@ -89,13 +91,18 @@ class LlamaCppEngine:
         except Exception:
             return False
 
+    def _snapshot(self):
+        if self._hardware_snapshot is None:
+            self._hardware_snapshot = probe_hardware()
+        return self._hardware_snapshot
+
     def _free_gpu_memory(self) -> int | None:
         if self._gpu_memory_checker is not None:
             try:
                 return self._gpu_memory_checker()
             except Exception:
                 return None
-        return probe_hardware().free_vram_bytes
+        return self._snapshot().free_vram_bytes
 
     def _ensure_gpu_support(self, config: DeviceConfig) -> None:
         if config.n_gpu_layers == 0:
@@ -124,7 +131,7 @@ class LlamaCppEngine:
             raise EngineUnavailable("COXVBN_AUTO_CONTEXT_RESERVE_BYTES cannot be negative.")
         # GGUF size is a rough weights proxy; reserve extra for KV cache and compute buffers.
         estimated_need = int(model_bytes / fraction) + context_reserve
-        snapshot = probe_hardware() if self._gpu_memory_checker is None else None
+        snapshot = self._snapshot() if self._gpu_memory_checker is None else None
         if free_bytes >= estimated_need:
             source = snapshot.accelerator if snapshot else "injected probe"
             return DeviceConfig("gpu", -1), (
