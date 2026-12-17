@@ -2,16 +2,17 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 from typing import Callable, Any, Iterator
 
-from .device import DeviceConfig
+from .device import DeviceConfig, _positive_env
 from .engine import EngineUnavailable, GenerateRequest, GenerateResult
 from .registry import ModelRegistry
 
 
 class LlamaCppEngine:
-    """Lazy-load GGUF models and place layers according to CPU/GPU/hybrid mode."""
+    """Lazy-load GGUF models with explicit or best-effort automatic placement."""
 
     def __init__(
         self,
@@ -22,12 +23,12 @@ class LlamaCppEngine:
         n_gpu_layers: int | None = None,
         device_config: DeviceConfig | None = None,
         gpu_support_checker: Callable[[], bool] | None = None,
+        gpu_memory_checker: Callable[[], int | None] | None = None,
     ) -> None:
         self.registry = registry
         self._llama_factory = llama_factory
         self.n_ctx = n_ctx or int(os.getenv("COXVBN_N_CTX", "4096"))
         self.device_config = device_config or DeviceConfig.from_env()
-        # Keep explicit constructor overrides for controlled tests/integrations.
         if n_gpu_layers is not None:
             if n_gpu_layers < 0:
                 self.device_config = DeviceConfig("gpu", -1)
@@ -37,14 +38,22 @@ class LlamaCppEngine:
                 self.device_config = DeviceConfig("hybrid", n_gpu_layers)
         self.n_gpu_layers = self.device_config.n_gpu_layers
         self._gpu_support_checker = gpu_support_checker
+        self._gpu_memory_checker = gpu_memory_checker
         self._instances: dict[str, Any] = {}
+        self._active_devices: dict[str, dict] = {}
 
     @property
     def runtime_info(self) -> dict:
+        active = next(iter(self._active_devices.values()), None)
         return {
             "backend": "llama.cpp",
-            "device_mode": self.device_config.mode,
-            "n_gpu_layers": self.n_gpu_layers,
+            "requested_mode": self.device_config.mode,
+            "device_mode": active["selected_mode"] if active else self.device_config.mode,
+            "n_gpu_layers": active["n_gpu_layers"] if active else self.n_gpu_layers,
+            "selection_reason": active["reason"] if active else (
+                "Automatic placement is resolved when a model is first loaded."
+                if self.device_config.mode == "auto" else "Explicit device mode."
+            ),
             "n_ctx": self.n_ctx,
         }
 
@@ -60,22 +69,72 @@ class LlamaCppEngine:
         self._llama_factory = Llama
         return Llama
 
-    def _ensure_gpu_support(self) -> None:
-        if self.n_gpu_layers == 0:
-            return
+    def _gpu_supported(self) -> bool:
         checker = self._gpu_support_checker
         if checker is None:
             try:
                 from llama_cpp import llama_supports_gpu_offload
                 checker = llama_supports_gpu_offload
-            except ImportError:
+            except (ImportError, AttributeError):
                 checker = None
-        if checker is None or not checker():
-            raise EngineUnavailable(
-                f"{self.device_config.mode} mode requested, but this llama-cpp-python "
-                "build does not report GPU offload support. Install a GPU-enabled build "
-                "or select CPU mode."
+        try:
+            return bool(checker and checker())
+        except Exception:
+            return False
+
+    def _free_gpu_memory(self) -> int | None:
+        if self._gpu_memory_checker is not None:
+            try:
+                return self._gpu_memory_checker()
+            except Exception:
+                return None
+        # NVIDIA probe is optional. No shell is used and failure means "unknown".
+        try:
+            result = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=2, check=True,
             )
+            values = [int(line.strip()) for line in result.stdout.splitlines() if line.strip()]
+            return max(values) * 1024 * 1024 if values else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+    def _ensure_gpu_support(self, config: DeviceConfig) -> None:
+        if config.n_gpu_layers == 0:
+            return
+        if not self._gpu_supported():
+            raise EngineUnavailable(
+                f"{config.mode} mode requested, but this llama-cpp-python build does not "
+                "report GPU offload support. Install a GPU-enabled build or select CPU mode."
+            )
+
+    def _select_auto_device(self, model_path: Path) -> tuple[DeviceConfig, str]:
+        if not self._gpu_supported():
+            return DeviceConfig("cpu", 0), "No GPU-enabled llama.cpp backend detected; using CPU."
+        free_bytes = self._free_gpu_memory()
+        if free_bytes is None:
+            return DeviceConfig("cpu", 0), "GPU memory could not be measured safely; using CPU."
+        model_bytes = model_path.stat().st_size
+        fraction = float(os.getenv("COXVBN_AUTO_GPU_MEMORY_FRACTION", "0.80"))
+        if not 0.10 <= fraction <= 0.95:
+            raise EngineUnavailable("COXVBN_AUTO_GPU_MEMORY_FRACTION must be between 0.10 and 0.95.")
+        # GGUF file size is only a conservative heuristic; runtime overhead/context may differ.
+        estimated_need = int(model_bytes * (1.0 / fraction))
+        if free_bytes >= estimated_need:
+            return DeviceConfig("gpu", -1), (
+                f"Detected {free_bytes} free GPU bytes; GGUF file is {model_bytes} bytes. "
+                "Selected full GPU offload using a conservative file-size estimate."
+            )
+        minimum_hybrid = int(os.getenv("COXVBN_AUTO_MIN_GPU_MEMORY_GB", "2")) * 1024**3
+        if free_bytes >= minimum_hybrid:
+            layers = _positive_env("COXVBN_AUTO_HYBRID_GPU_LAYERS", 8)
+            return DeviceConfig("hybrid", layers), (
+                f"GPU memory ({free_bytes} bytes) is below the full-offload estimate; "
+                f"selected hybrid placement requesting {layers} GPU layers."
+            )
+        return DeviceConfig("cpu", 0), (
+            f"Available GPU memory ({free_bytes} bytes) is below the hybrid threshold; using CPU."
+        )
 
     def _model_path(self, metadata: dict) -> Path:
         root = self.registry.root.resolve()
@@ -94,18 +153,39 @@ class LlamaCppEngine:
     def _load(self, name: str, metadata: dict) -> Any:
         if name not in self._instances:
             path = self._model_path(metadata)
-            self._ensure_gpu_support()
+            if self.device_config.mode == "auto":
+                config, reason = self._select_auto_device(path)
+            else:
+                config = self.device_config
+                reason = "Explicit device mode."
+            self._ensure_gpu_support(config)
             try:
-                self._instances[name] = self._factory()(
+                instance = self._factory()(
                     model_path=str(path),
                     n_ctx=self.n_ctx,
-                    n_gpu_layers=self.n_gpu_layers,
+                    n_gpu_layers=config.n_gpu_layers,
                     verbose=False,
                 )
-            except EngineUnavailable:
-                raise
             except Exception as exc:
-                raise EngineUnavailable(f"Failed to load GGUF model '{name}': {exc}") from exc
+                # Auto mode has a safe CPU fallback; explicit modes never silently change.
+                if self.device_config.mode != "auto" or config.mode == "cpu":
+                    raise EngineUnavailable(f"Failed to load GGUF model '{name}': {exc}") from exc
+                try:
+                    instance = self._factory()(
+                        model_path=str(path), n_ctx=self.n_ctx, n_gpu_layers=0, verbose=False,
+                    )
+                    config = DeviceConfig("cpu", 0)
+                    reason += f" GPU placement failed ({exc}); retried successfully on CPU."
+                except Exception as fallback_exc:
+                    raise EngineUnavailable(
+                        f"Automatic placement and CPU fallback both failed for '{name}': {fallback_exc}"
+                    ) from fallback_exc
+            self._instances[name] = instance
+            self._active_devices[name] = {
+                "selected_mode": config.mode,
+                "n_gpu_layers": config.n_gpu_layers,
+                "reason": reason,
+            }
         return self._instances[name]
 
     def _messages(self, request: GenerateRequest) -> list[dict[str, str]]:
