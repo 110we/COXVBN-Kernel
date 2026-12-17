@@ -7,7 +7,7 @@ name = "coxvbn-ai-runtime"
 version = "0.1.0"
 description = "Pluggable local AI model serving service"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.110,<1", "uvicorn[standard]>=0.27,<1", "pydantic>=2.6,<3", "llama-cpp-python>=0.2.90,<1"]
+dependencies = ["fastapi>=0.110,<1", "uvicorn[standard]>=0.27,<1", "pydantic>=2.6,<3", "llama-cpp-python>=0.2.90,<1", "gguf>=0.10"]
 
 [project.optional-dependencies]
 llama-cpp = []
