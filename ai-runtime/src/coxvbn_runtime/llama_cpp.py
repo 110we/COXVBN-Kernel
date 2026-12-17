@@ -207,7 +207,6 @@ class LlamaCppEngine:
 
     def _load_unlocked(self, name: str, metadata: dict) -> Any:
         if name not in self._instances:
-            self._ensure_capacity(name)
             path = self._model_path(metadata)
             if self.device_config.mode == "auto":
                 config, reason = self._select_auto_device(path)
@@ -215,6 +214,7 @@ class LlamaCppEngine:
                 config = self.device_config
                 reason = "Explicit device mode."
             self._ensure_gpu_support(config)
+            self._ensure_capacity(name)
             try:
                 instance = self._factory()(
                     model_path=str(path),
