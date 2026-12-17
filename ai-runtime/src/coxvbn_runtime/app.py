@@ -228,7 +228,11 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         except EngineUnavailable as exc:
             app.state.metrics.finish(started, body.model, failed=True)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        app.state.metrics.finish(started, body.model)
+        performance = getattr(backend, "_performance", {}).get(body.model, {})
+        app.state.metrics.finish(
+            started, body.model,
+            tokens_per_second=performance.get("tokens_per_second"),
+        )
         return {"model": result.model, "response": result.response, "done": result.done}
 
     @app.post("/v1/chat/completions")
@@ -273,7 +277,11 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         except EngineUnavailable as exc:
             app.state.metrics.finish(started, body.model, failed=True)
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        app.state.metrics.finish(started, body.model)
+        performance = getattr(backend, "_performance", {}).get(body.model, {})
+        app.state.metrics.finish(
+            started, body.model,
+            tokens_per_second=performance.get("tokens_per_second"),
+        )
         return {"id": "coxvbn-local-completion", "object": "chat.completion", "model": result.model,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": result.response},
                              "finish_reason": "stop"}]}
