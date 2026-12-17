@@ -1,6 +1,6 @@
 # COXVBN AI Runtime
 
-An independent, Ollama-inspired AI model serving service. It is separate from the AArch64 kernel build.
+An independent, lightweight Ollama-inspired AI model serving service with a local web dashboard. It is separate from the AArch64 kernel build.
 
 ## Runtime device modes
 
@@ -36,7 +36,7 @@ The automatic selector probes NVIDIA with `nvidia-smi` and AMD with `rocm-smi`. 
 
 Inspect the configuration and selected placement with `GET /api/runtime`. Before the first model is loaded, automatic mode reports that placement is pending. After loading, the response includes the selected mode and reason. Explicit GPU/hybrid modes never silently fall back.
 
-## API and model registry
+## Local control panel and telemetry\n\nOpen `http://127.0.0.1:11434/dashboard` for the built-in responsive dashboard. It is served by the same process and uses no external JavaScript or CSS dependencies. It shows service uptime, process RSS, registered/loaded models, active requests, failure counts, latency, available throughput data, device placement and hardware probe details. Select a loaded model to inspect runtime parameters and the GGUF metadata exposed by llama.cpp, plus load time and the latest inference performance. The JSON endpoints are `GET /api/dashboard/status` and `GET /api/dashboard/models/{name}`. The dashboard is read-only; model registration and inference remain API operations.\n\nGGUF metadata and model parameters are exposed when the backend makes them available. Not every low-level internal value is observable through every llama.cpp build. Streaming throughput is not reported as tokens/second unless the backend supplies reliable token usage; streamed characters and elapsed time are shown instead.\n\n## API and model registry
 
 - FastAPI health/version and model-list endpoints.
 - Ollama-shaped `/api/tags` and `/api/generate` routes.
