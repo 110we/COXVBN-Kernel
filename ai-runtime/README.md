@@ -32,11 +32,11 @@ Automatic mode settings:
 - `COXVBN_AUTO_MIN_GPU_MEMORY_GB` (default `2`): minimum free VRAM required before requesting hybrid placement.
 - `COXVBN_AUTO_HYBRID_GPU_LAYERS` (default `8`): GPU layer count requested in hybrid auto mode.
 
-The automatic selector probes NVIDIA with `nvidia-smi` and AMD with `rocm-smi`. It also reports available host RAM when POSIX `sysconf` exposes it. Apple Metal is identified as an unverified unified-memory path; the current selector does not claim a free-VRAM figure for it and therefore falls back to CPU in auto mode. GGUF file size plus a configurable context reserve is only a heuristic, not a precise measurement of runtime memory: actual KV cache size depends on model architecture and context settings, while compute buffers, fragmentation, concurrent workloads, and uneven layer sizes also affect memory. The hybrid layer count is a configurable request, not a guarantee the model will fit. Automatic selection is best-effort and must be verified on target hardware. A concurrent multi-model memory scheduler is not implemented yet.
+The automatic selector probes NVIDIA with `nvidia-smi` and AMD with `rocm-smi`. It also reports available host RAM when POSIX `sysconf` exposes it. Apple Metal is identified as an unverified unified-memory path; the current selector does not claim a free-VRAM figure for it and therefore falls back to CPU in auto mode. GGUF file size plus a configurable context reserve is only a heuristic, not a precise measurement of runtime memory: actual KV cache size depends on model architecture and context settings, while compute buffers, fragmentation, concurrent workloads, and uneven layer sizes also affect memory. The hybrid layer count is a configurable request, not a guarantee the model will fit. Automatic selection is best-effort and must be verified on target hardware. A count-bounded LRU residency scheduler is implemented. It defaults to one loaded model and evicts the least-recently-used inactive model when another is loaded. Active inference requests are protected from eviction. This is a model-count safety limit, not a byte-accurate VRAM/RAM budget; tune `COXVBN_MAX_LOADED_MODELS` for the target machine.
 
 Inspect the configuration and selected placement with `GET /api/runtime`. Before the first model is loaded, automatic mode reports that placement is pending. After loading, the response includes the selected mode and reason. Explicit GPU/hybrid modes never silently fall back.
 
-## Local control panel and telemetry\n\nOpen `http://127.0.0.1:11434/dashboard` for the built-in responsive dashboard. It is served by the same process and uses no external JavaScript or CSS dependencies. It shows service uptime, process RSS, registered/loaded models, active requests, failure counts, latency, available throughput data, device placement and hardware probe details. Select a loaded model to inspect runtime parameters and the GGUF metadata exposed by llama.cpp, plus load time and the latest inference performance. The JSON endpoints are `GET /api/dashboard/status` and `GET /api/dashboard/models/{name}`. The dashboard can explicitly load and unload registered GGUF models. Unloading releases the runtime's Python model reference and requests garbage collection; actual accelerator memory reclamation remains backend/driver dependent. Model registration and inference remain API operations.\n\nGGUF metadata and model parameters are exposed when the backend makes them available. Not every low-level internal value is observable through every llama.cpp build. Streaming throughput is not reported as tokens/second unless the backend supplies reliable token usage; streamed characters and elapsed time are shown instead.\n\n## API and model registry
+## Local control panel and telemetry\n\nOpen `http://127.0.0.1:11434/dashboard` for the built-in responsive dashboard. It is served by the same process and uses no external JavaScript or CSS dependencies. It shows service uptime, process RSS, registered/loaded models, active requests, failure counts, latency, available throughput data, device placement and hardware probe details. Select a model to inspect runtime parameters, the full GGUF metadata key/value inventory, tensor counts, quantization distribution and exact tensor-element total without loading weights. The optional tensor inventory view lists each tensor name, shape, byte size and quantization. The panel also shows load time and latest inference performance. The JSON endpoints are `GET /api/dashboard/status`, `GET /api/dashboard/models/{name}` and `GET /api/dashboard/models/{name}/metadata?include_tensors=true`. The dashboard can explicitly load and unload registered GGUF models. Unloading releases the runtime's Python model reference and requests garbage collection; actual accelerator memory reclamation remains backend/driver dependent. Model registration and inference remain API operations.\n\nGGUF inspection uses the `gguf` reader to parse metadata and tensor descriptors without loading model weights. Large metadata arrays are bounded by `COXVBN_GGUF_ARRAY_LIMIT` (default 2048 items per array); truncation is explicitly marked. Tensor element totals are computed from GGUF tensor shapes. Streaming throughput is not reported as tokens/second unless the backend supplies reliable token usage; streamed characters and elapsed time are shown instead.\n\n## API and model registry
 
 - FastAPI health/version and model-list endpoints.
 - Ollama-shaped `/api/tags` and `/api/generate` routes.
@@ -47,7 +47,7 @@ Inspect the configuration and selected placement with `GET /api/runtime`. Before
 
 ## Inference backend
 
-The optional `llama.cpp` adapter loads local GGUF files using `llama-cpp-python`, validates model paths, lazy-loads models and supports streaming.
+The required `llama.cpp` adapter loads local GGUF files using `llama-cpp-python`, validates model paths, lazy-loads models and supports streaming. The base package installation includes both `llama-cpp-python` and the `gguf` metadata reader.
 
 Both generation routes support streaming:
 - `POST /api/generate` with `stream: true` returns newline-delimited JSON.
@@ -55,7 +55,7 @@ Both generation routes support streaming:
 
 Install:
 ```bash
-pip install -e ".[llama-cpp,dev]"
+pip install -e ".[dev]"
 ```
 
 Create `models/registry.json` and place the GGUF file inside `models/`:
@@ -68,11 +68,11 @@ Register it:
 curl -X POST http://127.0.0.1:11434/api/models/register -H 'Content-Type: application/json' -d '{"name":"your-model","path":"your-model.gguf"}'
 ```
 
-Other settings: `COXVBN_N_CTX` (default 4096), `COXVBN_TEMPERATURE` (default 0.7), and `COXVBN_MAX_TOKENS` (default 512). The registry API is local-file registration, not a downloader. Model downloads, multimodal inference, multi-model resource scheduling, authentication and quotas are not implemented yet.
+Other settings: `COXVBN_N_CTX` (default 4096), `COXVBN_TEMPERATURE` (default 0.7), `COXVBN_MAX_TOKENS` (default 512), `COXVBN_MAX_LOADED_MODELS` (default 1), and `COXVBN_GGUF_ARRAY_LIMIT` (default 2048). The registry API is local-file registration, not a downloader. Model downloads, multimodal inference, byte-accurate VRAM budgeting, authentication and quotas are not implemented yet.
 
 ## Headless background service (Linux / systemd)
 
-The runtime is an API daemon, not a desktop application. It has **no web dashboard or control panel**. Install it as a per-user systemd service so it starts automatically with the user's systemd session and restarts after an unexpected process failure:
+The runtime is an API daemon with a built-in local web control panel at `http://127.0.0.1:11434/dashboard`. Install it as a per-user systemd service so it starts automatically with the user's systemd session and restarts after an unexpected process failure:
 
 ```bash
 cd ai-runtime
@@ -80,7 +80,7 @@ chmod +x scripts/install-user-service.sh
 ./scripts/install-user-service.sh
 ```
 
-The installer creates an isolated virtual environment, installs the base runtime, creates a user service, enables it, and starts it. It does not install model weights or the optional inference backend. By default, `~/.config/coxvbn/ai-runtime.env` sets `COXVBN_ENGINE=none`, so health/API endpoints come up but generation correctly returns 503 until a real backend is installed and configured. For GGUF inference, install a hardware-compatible `llama-cpp-python` build into the service virtual environment, then set `COXVBN_ENGINE=llama_cpp` in that environment file and restart the service.
+The installer creates an isolated virtual environment, installs the runtime including the required `llama-cpp-python` and `gguf` packages, creates a user service, enables it, and starts it. It does not install model weights. By default, `~/.config/coxvbn/ai-runtime.env` sets `COXVBN_ENGINE=llama_cpp`, so the dashboard and inference backend are available immediately; generation requires a registered GGUF model. The default package build is CPU-capable. GPU acceleration requires replacing it with a `llama-cpp-python` build compiled for the host's CUDA or ROCm toolchain, then restarting the service.
 
 Service management:
 ```bash
