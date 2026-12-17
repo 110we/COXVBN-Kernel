@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Any, Iterator
 
@@ -42,6 +44,8 @@ class LlamaCppEngine:
         self._instances: dict[str, Any] = {}
         self._active_devices: dict[str, dict] = {}
         self._hardware_snapshot = None
+        self._loaded_at: dict[str, str] = {}
+        self._performance: dict[str, dict] = {}
 
     @property
     def runtime_info(self) -> dict:
@@ -195,12 +199,60 @@ class LlamaCppEngine:
                         f"Automatic placement and CPU fallback both failed for '{name}': {fallback_exc}"
                     ) from fallback_exc
             self._instances[name] = instance
+            self._loaded_at[name] = datetime.now(timezone.utc).isoformat()
             self._active_devices[name] = {
                 "selected_mode": config.mode,
                 "n_gpu_layers": config.n_gpu_layers,
                 "reason": reason,
             }
         return self._instances[name]
+
+
+    @staticmethod
+    def _json_safe_metadata(value: Any) -> Any:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, dict):
+            return {str(k): LlamaCppEngine._json_safe_metadata(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [LlamaCppEngine._json_safe_metadata(v) for v in value]
+        return str(value)
+
+    def model_info(self, name: str) -> dict:
+        metadata = self.registry.get(name)
+        if metadata is None:
+            raise EngineUnavailable(f"Model is not registered: {name}")
+        path = self._model_path(metadata)
+        loaded = name in self._instances
+        model = self._instances.get(name)
+        gguf_metadata = getattr(model, "metadata", {}) if model is not None else {}
+        if not isinstance(gguf_metadata, dict):
+            gguf_metadata = {}
+        runtime_parameters = {
+            "n_ctx": self.n_ctx,
+            "n_gpu_layers": self._active_devices.get(name, {}).get("n_gpu_layers"),
+            "device_mode": self._active_devices.get(name, {}).get("selected_mode"),
+            "requested_device_mode": self.device_config.mode,
+            "temperature": float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
+            "max_tokens": int(os.getenv("COXVBN_MAX_TOKENS", "512")),
+        }
+        for key in ("n_ctx", "n_vocab", "n_embd", "n_layer", "n_head"):
+            attr = getattr(model, key, None) if model is not None else None
+            try:
+                value = attr() if callable(attr) else attr
+                if isinstance(value, (int, float, str)):
+                    runtime_parameters[key] = value
+            except Exception:
+                pass
+        return {
+            "name": name, "format": metadata.get("format", "gguf"),
+            "file_name": path.name, "file_size_bytes": path.stat().st_size,
+            "loaded": loaded, "loaded_at": self._loaded_at.get(name),
+            "runtime_parameters": runtime_parameters,
+            "placement": self._active_devices.get(name),
+            "gguf_metadata": self._json_safe_metadata(gguf_metadata),
+            "performance": self._performance.get(name),
+        }
 
     def _messages(self, request: GenerateRequest) -> list[dict[str, str]]:
         messages = []
@@ -219,6 +271,7 @@ class LlamaCppEngine:
 
     def generate(self, request: GenerateRequest) -> GenerateResult:
         model = self._registered_model(request)
+        started = time.perf_counter()
         try:
             output = model.create_chat_completion(
                 messages=self._messages(request),
@@ -226,6 +279,17 @@ class LlamaCppEngine:
                 max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
             )
             response = output["choices"][0]["message"]["content"]
+            elapsed = max(time.perf_counter() - started, 1e-9)
+            usage = output.get("usage", {}) if isinstance(output, dict) else {}
+            completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+            self._performance[request.model] = {
+                "elapsed_seconds": round(elapsed, 4),
+                "prompt_tokens": usage.get("prompt_tokens") if isinstance(usage, dict) else None,
+                "completion_tokens": completion_tokens,
+                "tokens_per_second": round(completion_tokens / elapsed, 3)
+                    if isinstance(completion_tokens, (int, float)) else None,
+                "streaming": False,
+            }
         except Exception as exc:
             raise EngineUnavailable(f"llama.cpp inference failed: {exc}") from exc
         if not isinstance(response, str):
@@ -245,6 +309,8 @@ class LlamaCppEngine:
             raise EngineUnavailable(f"llama.cpp streaming setup failed: {exc}") from exc
 
         def chunks() -> Iterator[str]:
+            started = time.perf_counter()
+            characters = 0
             try:
                 for chunk in upstream:
                     choices = chunk.get("choices", [])
@@ -253,7 +319,16 @@ class LlamaCppEngine:
                     delta = choices[0].get("delta", {})
                     content = delta.get("content")
                     if isinstance(content, str) and content:
+                        characters += len(content)
                         yield content
+                elapsed = max(time.perf_counter() - started, 1e-9)
+                self._performance[request.model] = {
+                    "elapsed_seconds": round(elapsed, 4),
+                    "streamed_characters": characters,
+                    "tokens_per_second": None,
+                    "streaming": True,
+                    "note": "Token throughput is not reported for streaming until backend token usage is available.",
+                }
             except Exception as exc:
                 raise EngineUnavailable(f"llama.cpp streaming inference failed: {exc}") from exc
 
