@@ -4,25 +4,36 @@ An independent, Ollama-inspired AI model serving service. It is separate from th
 
 ## Runtime device modes
 
-Select the execution placement with `COXVBN_DEVICE_MODE`:
+Select placement with `COXVBN_DEVICE_MODE`:
 
 - `cpu`: force `n_gpu_layers=0`; all model layers execute on CPU.
-- `gpu`: request `n_gpu_layers=-1`; llama.cpp offloads all supported layers to GPU. Startup/inference is rejected if the installed llama-cpp-python build does not report GPU offload support.
-- `hybrid`: offload exactly the configured number of layers using `COXVBN_N_GPU_LAYERS`; remaining layers execute on CPU. The layer count must be a positive integer and GPU offload support is required.
+- `gpu`: request `n_gpu_layers=-1`; llama.cpp offloads all supported layers to GPU. The installed llama-cpp-python build must support GPU offload.
+- `hybrid`: offload `COXVBN_N_GPU_LAYERS` layers to GPU and the remaining layers to CPU. The value must be a positive integer.
+- `auto`: inspect llama.cpp GPU-offload support and available NVIDIA VRAM, then choose GPU, hybrid, or CPU. If GPU memory cannot be measured or GPU support is absent, it conservatively selects CPU. If an automatically selected GPU placement fails during model loading, it retries on CPU and reports the fallback.
 
 Examples:
 ```bash
 # CPU
 COXVBN_DEVICE_MODE=cpu COXVBN_ENGINE=llama_cpp uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
 
-# GPU: all supported layers
+# GPU: request all supported layers
 COXVBN_DEVICE_MODE=gpu COXVBN_ENGINE=llama_cpp uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
 
-# Hybrid: offload 18 layers to GPU, rest on CPU
+# Hybrid: request 18 layers on GPU
 COXVBN_DEVICE_MODE=hybrid COXVBN_N_GPU_LAYERS=18 COXVBN_ENGINE=llama_cpp uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
+
+# Automatic placement
+COXVBN_DEVICE_MODE=auto COXVBN_ENGINE=llama_cpp uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
 ```
 
-Inspect selected runtime configuration with `GET /api/runtime`. GPU mode requires a GPU-enabled `llama-cpp-python` build and compatible drivers; it cannot create GPU capability on unsupported hardware. Hybrid layer count is a placement request, not a guarantee that the model fits in VRAM. Context size and model size also affect memory use.
+Automatic mode settings:
+- `COXVBN_AUTO_GPU_MEMORY_FRACTION` (default `0.80`): conservative fraction of free VRAM required for the GGUF file-size estimate to choose full GPU offload; accepted range is 0.10–0.95.
+- `COXVBN_AUTO_MIN_GPU_MEMORY_GB` (default `2`): minimum free VRAM required before requesting hybrid placement.
+- `COXVBN_AUTO_HYBRID_GPU_LAYERS` (default `8`): GPU layer count requested in hybrid auto mode.
+
+The automatic selector currently reads free NVIDIA VRAM via `nvidia-smi`. It uses GGUF file size as a rough estimate, not a precise measurement of runtime memory: context/KV cache, compute buffers, fragmentation, concurrent workloads, and uneven layer sizes can change actual needs. The hybrid layer count is a conservative configurable request, not a guarantee the model will fit. Automatic selection is best-effort and must be verified on the target hardware. It does not yet probe AMD/ROCm or Apple Metal memory.
+
+Inspect the configuration and selected placement with `GET /api/runtime`. Before the first model is loaded, automatic mode reports that placement is pending. After loading, the response includes the selected mode and reason. Explicit GPU/hybrid modes never silently fall back.
 
 ## API and model registry
 
@@ -56,7 +67,7 @@ Register it:
 curl -X POST http://127.0.0.1:11434/api/models/register -H 'Content-Type: application/json' -d '{"name":"your-model","path":"your-model.gguf"}'
 ```
 
-Other settings: `COXVBN_N_CTX` (default 4096), `COXVBN_TEMPERATURE` (default 0.7), and `COXVBN_MAX_TOKENS` (default 512). The registry API is local-file registration, not a downloader. Model downloads, multimodal inference, GPU auto-detection, multi-model resource scheduling, authentication and quotas are not implemented yet.
+Other settings: `COXVBN_N_CTX` (default 4096), `COXVBN_TEMPERATURE` (default 0.7), and `COXVBN_MAX_TOKENS` (default 512). The registry API is local-file registration, not a downloader. Model downloads, multimodal inference, multi-model resource scheduling, authentication and quotas are not implemented yet.
 
 ## Development
 
