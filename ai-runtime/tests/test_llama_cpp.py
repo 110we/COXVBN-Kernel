@@ -222,3 +222,17 @@ def test_auto_mode_retries_on_cpu_when_gpu_model_load_fails(tmp_path, monkeypatc
     assert calls == [-1, 0]
     assert engine.runtime_info["device_mode"] == "cpu"
     assert "retried successfully on CPU" in engine.runtime_info["selection_reason"]
+
+
+def test_model_info_reports_runtime_compatibility_and_lifecycle(tmp_path):
+    registry = make_registry(tmp_path)
+    engine = LlamaCppEngine(registry, llama_factory=FakeLlama)
+    before = engine.model_info("tiny")
+    assert before["loaded"] is False
+    assert before["compatibility"]["status"] == "registered_not_load_tested"
+    loaded = engine.load_model("tiny")
+    assert loaded["loaded"] is True
+    assert loaded["compatibility"]["status"] == "loaded_verified"
+    assert loaded["runtime_parameters"]["n_ctx"] == engine.n_ctx
+    assert engine.unload_model("tiny") is True
+    assert engine.unload_model("tiny") is False
