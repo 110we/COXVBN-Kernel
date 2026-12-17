@@ -70,6 +70,29 @@ curl -X POST http://127.0.0.1:11434/api/models/register -H 'Content-Type: applic
 
 Other settings: `COXVBN_N_CTX` (default 4096), `COXVBN_TEMPERATURE` (default 0.7), and `COXVBN_MAX_TOKENS` (default 512). The registry API is local-file registration, not a downloader. Model downloads, multimodal inference, multi-model resource scheduling, authentication and quotas are not implemented yet.
 
+## Headless background service (Linux / systemd)
+
+The runtime is an API daemon, not a desktop application. It has **no web dashboard or control panel**. Install it as a per-user systemd service so it starts automatically with the user's systemd session and restarts after an unexpected process failure:
+
+```bash
+cd ai-runtime
+chmod +x scripts/install-user-service.sh
+./scripts/install-user-service.sh
+```
+
+The installer creates an isolated virtual environment, installs the base runtime, creates a user service, enables it, and starts it. It does not install model weights or the optional inference backend. By default, `~/.config/coxvbn/ai-runtime.env` sets `COXVBN_ENGINE=none`, so health/API endpoints come up but generation correctly returns 503 until a real backend is installed and configured. For GGUF inference, install a hardware-compatible `llama-cpp-python` build into the service virtual environment, then set `COXVBN_ENGINE=llama_cpp` in that environment file and restart the service.
+
+Service management:
+```bash
+systemctl --user status coxvbn-ai-runtime
+systemctl --user restart coxvbn-ai-runtime
+journalctl --user -u coxvbn-ai-runtime -f
+```
+
+The service binds to `127.0.0.1:11434` by default. It does not expose a remote unauthenticated API. A user service starts with the user's systemd session; for startup before login, the machine administrator may enable systemd lingering for that user. Remove only the service unit with `scripts/uninstall-user-service.sh`; model files, configuration and the virtual environment are retained.
+
+A GitHub Actions workflow now runs the runtime test suite on relevant pushes and pull requests. A workflow definition is not itself evidence of passing tests; use the actual run result for verification.
+
 ## Development
 
 Python 3.11+:
