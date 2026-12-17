@@ -1,0 +1,35 @@
+name: COXVBN AI Runtime
+
+on:
+  push:
+    branches:
+      - feature/ai-runtime-service-2026
+    paths:
+      - "ai-runtime/**"
+      - ".github/workflows/ai-runtime.yml"
+  pull_request:
+    paths:
+      - "ai-runtime/**"
+      - ".github/workflows/ai-runtime.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-runtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ai-runtime/pyproject.toml
+      - name: Install runtime and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run test suite
+        run: python -m pytest -q
