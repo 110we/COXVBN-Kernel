@@ -17,16 +17,21 @@ class DeviceConfig:
             # llama.cpp convention: -1 offloads all supported layers.
             return cls(mode="gpu", n_gpu_layers=-1)
         if mode == "hybrid":
-            raw = os.getenv("COXVBN_N_GPU_LAYERS", "").strip()
-            if not raw:
-                raise ValueError(
-                    "Hybrid mode requires COXVBN_N_GPU_LAYERS to be a positive integer."
-                )
-            try:
-                layers = int(raw)
-            except ValueError as exc:
-                raise ValueError("COXVBN_N_GPU_LAYERS must be a positive integer.") from exc
-            if layers <= 0:
-                raise ValueError("Hybrid mode requires COXVBN_N_GPU_LAYERS > 0.")
-            return cls(mode="hybrid", n_gpu_layers=layers)
-        raise ValueError("COXVBN_DEVICE_MODE must be cpu, gpu, or hybrid.")
+            return cls(mode="hybrid", n_gpu_layers=_positive_env("COXVBN_N_GPU_LAYERS"))
+        if mode == "auto":
+            # -2 is an internal sentinel. LlamaCppEngine resolves it per model.
+            return cls(mode="auto", n_gpu_layers=-2)
+        raise ValueError("COXVBN_DEVICE_MODE must be cpu, gpu, hybrid, or auto.")
+
+
+def _positive_env(name: str, default: int | None = None) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw and default is not None:
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a positive integer.") from exc
+    if value <= 0:
+        raise ValueError(f"{name} must be a positive integer.")
+    return value
