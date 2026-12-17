@@ -83,13 +83,16 @@ class LlamaCppEngine:
         messages.append({"role": "user", "content": request.prompt})
         return messages
 
-    def generate(self, request: GenerateRequest) -> GenerateResult:
+    def _registered_model(self, request: GenerateRequest) -> Any:
         metadata = self.registry.get(request.model)
         if metadata is None:
             raise EngineUnavailable(f"Model is not registered: {request.model}")
         if metadata.get("format", "gguf").lower() != "gguf":
             raise EngineUnavailable("This backend supports GGUF model entries only.")
-        model = self._load(request.model, metadata)
+        return self._load(request.model, metadata)
+
+    def generate(self, request: GenerateRequest) -> GenerateResult:
+        model = self._registered_model(request)
         try:
             output = model.create_chat_completion(
                 messages=self._messages(request),
@@ -104,28 +107,30 @@ class LlamaCppEngine:
         return GenerateResult(model=request.model, response=response)
 
     def generate_stream(self, request: GenerateRequest) -> Iterator[str]:
-        metadata = self.registry.get(request.model)
-        if metadata is None:
-            raise EngineUnavailable(f"Model is not registered: {request.model}")
-        if metadata.get("format", "gguf").lower() != "gguf":
-            raise EngineUnavailable("This backend supports GGUF model entries only.")
-        model = self._load(request.model, metadata)
+        # Validate/load and create the upstream stream before returning it so
+        # setup failures can still become an HTTP 503 response.
+        model = self._registered_model(request)
         try:
-            chunks = model.create_chat_completion(
+            upstream = model.create_chat_completion(
                 messages=self._messages(request),
                 temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
                 max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
                 stream=True,
             )
-            for chunk in chunks:
-                choices = chunk.get("choices", [])
-                if not choices:
-                    continue
-                delta = choices[0].get("delta", {})
-                content = delta.get("content")
-                if isinstance(content, str) and content:
-                    yield content
-        except EngineUnavailable:
-            raise
         except Exception as exc:
-            raise EngineUnavailable(f"llama.cpp streaming inference failed: {exc}") from exc
+            raise EngineUnavailable(f"llama.cpp streaming setup failed: {exc}") from exc
+
+        def chunks() -> Iterator[str]:
+            try:
+                for chunk in upstream:
+                    choices = chunk.get("choices", [])
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {})
+                    content = delta.get("content")
+                    if isinstance(content, str) and content:
+                        yield content
+            except Exception as exc:
+                raise EngineUnavailable(f"llama.cpp streaming inference failed: {exc}") from exc
+
+        return chunks()
