@@ -387,23 +387,18 @@ class LlamaCppEngine:
             self._release_model(request.model)
 
     def generate_stream(self, request: GenerateRequest) -> Iterator[str]:
-        model = self._registered_model(request)
-        try:
-            upstream = model.create_chat_completion(
-                messages=self._messages(request),
-                temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
-                max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
-                stream=True,
-            )
-        except Exception as exc:
-            self._release_model(request.model)
-            raise EngineUnavailable(f"llama.cpp streaming setup failed: {exc}") from exc
-
         def chunks() -> Iterator[str]:
+            model = self._registered_model(request)
             started = time.perf_counter()
             characters = 0
             try:
                 with self._inference_locks[request.model]:
+                    upstream = model.create_chat_completion(
+                        messages=self._messages(request),
+                        temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
+                        max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
+                        stream=True,
+                    )
                     for chunk in upstream:
                         choices = chunk.get("choices", [])
                         if not choices:
