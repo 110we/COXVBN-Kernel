@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import time
+import inspect
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -51,6 +52,7 @@ class LlamaCppEngine:
         self._active_uses: dict[str, int] = {}
         self._last_used: dict[str, float] = {}
         self._inference_locks: dict[str, threading.Lock] = {}
+        self._effective_init_parameters: dict[str, dict] = {}
 
     @property
     def runtime_info(self) -> dict:
@@ -195,11 +197,64 @@ class LlamaCppEngine:
                 )
             victim = min(candidates, key=lambda name: self._last_used.get(name, 0.0))
             self._instances.pop(victim, None)
+            self._effective_init_parameters.pop(victim, None)
             self._active_devices.pop(victim, None)
             self._loaded_at.pop(victim, None)
             self._performance.pop(victim, None)
             self._last_used.pop(victim, None)
             self._inference_locks.pop(victim, None)
+
+    @staticmethod
+    def _env_int(name: str, default: int, minimum: int = 1) -> int:
+        try:
+            value = int(os.getenv(name, str(default)))
+        except ValueError as exc:
+            raise EngineUnavailable(f"{name} must be an integer.") from exc
+        if value < minimum:
+            raise EngineUnavailable(f"{name} must be at least {minimum}.")
+        return value
+
+    @staticmethod
+    def _env_bool(name: str, default: bool) -> bool:
+        raw = os.getenv(name, "true" if default else "false").strip().lower()
+        if raw in {"1", "true", "yes", "on"}:
+            return True
+        if raw in {"0", "false", "no", "off"}:
+            return False
+        raise EngineUnavailable(f"{name} must be a boolean (true/false).")
+
+    def _create_model(self, path: Path, config: DeviceConfig) -> tuple[Any, dict]:
+        factory = self._factory()
+        requested = {
+            "model_path": str(path),
+            "n_ctx": self.n_ctx,
+            "n_gpu_layers": config.n_gpu_layers,
+            "n_batch": self._env_int("COXVBN_N_BATCH", 512),
+            "n_ubatch": self._env_int("COXVBN_N_UBATCH", 128),
+            "n_threads": self._env_int("COXVBN_N_THREADS", os.cpu_count() or 4),
+            "n_threads_batch": self._env_int("COXVBN_N_THREADS_BATCH", os.cpu_count() or 4),
+            "use_mmap": self._env_bool("COXVBN_USE_MMAP", True),
+            "use_mlock": self._env_bool("COXVBN_USE_MLOCK", False),
+            "offload_kqv": self._env_bool("COXVBN_OFFLOAD_KQV", True),
+            "flash_attn": self._env_bool("COXVBN_FLASH_ATTN", False),
+            "verbose": False,
+        }
+        try:
+            signature = inspect.signature(factory)
+            accepts_kwargs = any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in signature.parameters.values()
+            )
+            supported = requested if accepts_kwargs else {
+                key: value for key, value in requested.items()
+                if key in signature.parameters
+            }
+        except (TypeError, ValueError):
+            # Some C-extension callables do not expose signatures. Let the backend
+            # validate its own arguments rather than silently dropping settings.
+            supported = requested
+        instance = factory(**supported)
+        return instance, {key: value for key, value in supported.items() if key != "model_path"}
 
     def _load(self, name: str, metadata: dict) -> Any:
         with self._state_lock:
@@ -216,20 +271,13 @@ class LlamaCppEngine:
             self._ensure_gpu_support(config)
             self._ensure_capacity(name)
             try:
-                instance = self._factory()(
-                    model_path=str(path),
-                    n_ctx=self.n_ctx,
-                    n_gpu_layers=config.n_gpu_layers,
-                    verbose=False,
-                )
+                instance, effective_parameters = self._create_model(path, config)
             except Exception as exc:
                 # Auto mode has a safe CPU fallback; explicit modes never silently change.
                 if self.device_config.mode != "auto" or config.mode == "cpu":
                     raise EngineUnavailable(f"Failed to load GGUF model '{name}': {exc}") from exc
                 try:
-                    instance = self._factory()(
-                        model_path=str(path), n_ctx=self.n_ctx, n_gpu_layers=0, verbose=False,
-                    )
+                    instance, effective_parameters = self._create_model(path, DeviceConfig("cpu", 0))
                     config = DeviceConfig("cpu", 0)
                     reason += f" GPU placement failed ({exc}); retried successfully on CPU."
                 except Exception as fallback_exc:
@@ -237,6 +285,7 @@ class LlamaCppEngine:
                         f"Automatic placement and CPU fallback both failed for '{name}': {fallback_exc}"
                     ) from fallback_exc
             self._instances[name] = instance
+            self._effective_init_parameters[name] = effective_parameters
             self._inference_locks[name] = threading.Lock()
             self._loaded_at[name] = datetime.now(timezone.utc).isoformat()
             self._last_used[name] = time.monotonic()
@@ -276,6 +325,7 @@ class LlamaCppEngine:
             "requested_device_mode": self.device_config.mode,
             "temperature": float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
             "max_tokens": int(os.getenv("COXVBN_MAX_TOKENS", "512")),
+            **self._effective_init_parameters.get(name, {}),
         }
         for key in ("n_ctx", "n_vocab", "n_embd", "n_layer", "n_head"):
             attr = getattr(model, key, None) if model is not None else None
@@ -318,6 +368,7 @@ class LlamaCppEngine:
             if self._active_uses.get(name, 0):
                 raise EngineUnavailable(f"Cannot unload '{name}' while inference requests are active.")
             self._instances.pop(name, None)
+            self._effective_init_parameters.pop(name, None)
             self._active_devices.pop(name, None)
             self._loaded_at.pop(name, None)
             self._performance.pop(name, None)
