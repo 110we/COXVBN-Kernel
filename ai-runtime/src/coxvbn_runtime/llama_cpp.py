@@ -66,7 +66,11 @@ class LlamaCppEngine:
             "hardware": ({
                 "platform": snapshot.platform,
                 "accelerator": snapshot.accelerator,
+                "total_vram_bytes": snapshot.total_vram_bytes,
+                "used_vram_bytes": snapshot.used_vram_bytes,
                 "free_vram_bytes": snapshot.free_vram_bytes,
+                "total_ram_bytes": snapshot.total_ram_bytes,
+                "used_ram_bytes": snapshot.used_ram_bytes,
                 "available_ram_bytes": snapshot.available_ram_bytes,
                 "probe_note": snapshot.probe_note,
             } if snapshot else None),
