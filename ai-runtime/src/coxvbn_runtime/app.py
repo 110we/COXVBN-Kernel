@@ -101,6 +101,27 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
         except EngineUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    @app.post("/api/dashboard/models/{name}/load")
+    def dashboard_load_model(name: str):
+        if models.get(name) is None:
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        method = getattr(backend, "load_model", None)
+        if not callable(method):
+            raise HTTPException(status_code=501, detail="The configured backend does not support explicit model loading")
+        try:
+            return {"status": "loaded", "model": method(name)}
+        except EngineUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.post("/api/dashboard/models/{name}/unload")
+    def dashboard_unload_model(name: str):
+        if models.get(name) is None:
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        method = getattr(backend, "unload_model", None)
+        if not callable(method):
+            raise HTTPException(status_code=501, detail="The configured backend does not support explicit model unloading")
+        return {"status": "unloaded" if method(name) else "already_unloaded", "name": name}
+
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "coxvbn-ai-runtime"}
