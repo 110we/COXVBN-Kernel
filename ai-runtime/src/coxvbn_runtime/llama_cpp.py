@@ -54,7 +54,7 @@ class LlamaCppEngine:
     @property
     def runtime_info(self) -> dict:
         active = next(iter(self._active_devices.values()), None)
-        snapshot = self._snapshot() if self.device_config.mode == "auto" else None
+        snapshot = self._snapshot()
         return {
             "backend": "llama.cpp",
             "requested_mode": self.device_config.mode,
