@@ -61,7 +61,8 @@ async function refresh(){
 }
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function loadModel(name){if(!name){$('modelInfo').textContent='尚未选择模型';return}try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(name));$('modelInfo').textContent=JSON.stringify(await r.json(),null,2)}catch(e){$('modelInfo').textContent=String(e)}}
-$('modelSelect').addEventListener('change',e=>loadModel(e.target.value));\n$('models').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;b.disabled=true;try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(b.dataset.model)+'/'+b.dataset.action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);await refresh();if($('modelSelect').value===b.dataset.model)await loadModel(b.dataset.model)}catch(err){alert('操作失败：'+err)}finally{b.disabled=false}});
+$('modelSelect').addEventListener('change',e=>loadModel(e.target.value));
+$('models').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;b.disabled=true;try{const r=await fetch('/api/dashboard/models/'+encodeURIComponent(b.dataset.model)+'/'+b.dataset.action,{method:'POST'});const d=await r.json();if(!r.ok)throw Error(d.detail||r.status);await refresh();if($('modelSelect').value===b.dataset.model)await loadModel(b.dataset.model)}catch(err){alert('操作失败：'+err)}finally{b.disabled=false}});
 refresh();setInterval(refresh,2000);
 </script></body></html>"""
 
