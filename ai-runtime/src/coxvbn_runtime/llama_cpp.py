@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 from typing import Callable, Any, Iterator
 
 from .device import DeviceConfig, _positive_env
 from .engine import EngineUnavailable, GenerateRequest, GenerateResult
+from .hardware import probe_hardware
 from .registry import ModelRegistry
 
 
@@ -50,6 +50,13 @@ class LlamaCppEngine:
             "requested_mode": self.device_config.mode,
             "device_mode": active["selected_mode"] if active else ("pending" if self.device_config.mode == "auto" else self.device_config.mode),
             "n_gpu_layers": active["n_gpu_layers"] if active else (None if self.device_config.mode == "auto" else self.n_gpu_layers),
+            "hardware": ({
+                "platform": probe_hardware().platform,
+                "accelerator": probe_hardware().accelerator,
+                "free_vram_bytes": probe_hardware().free_vram_bytes,
+                "available_ram_bytes": probe_hardware().available_ram_bytes,
+                "probe_note": probe_hardware().probe_note,
+            } if self.device_config.mode == "auto" else None),
             "selection_reason": active["reason"] if active else (
                 "Automatic placement is resolved when a model is first loaded."
                 if self.device_config.mode == "auto" else "Explicit device mode."
@@ -88,16 +95,7 @@ class LlamaCppEngine:
                 return self._gpu_memory_checker()
             except Exception:
                 return None
-        # NVIDIA probe is optional. No shell is used and failure means "unknown".
-        try:
-            result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=2, check=True,
-            )
-            values = [int(line.strip()) for line in result.stdout.splitlines() if line.strip()]
-            return max(values) * 1024 * 1024 if values else None
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return None
+        return probe_hardware().free_vram_bytes
 
     def _ensure_gpu_support(self, config: DeviceConfig) -> None:
         if config.n_gpu_layers == 0:
@@ -118,19 +116,28 @@ class LlamaCppEngine:
         fraction = float(os.getenv("COXVBN_AUTO_GPU_MEMORY_FRACTION", "0.80"))
         if not 0.10 <= fraction <= 0.95:
             raise EngineUnavailable("COXVBN_AUTO_GPU_MEMORY_FRACTION must be between 0.10 and 0.95.")
-        # GGUF file size is only a conservative heuristic; runtime overhead/context may differ.
-        estimated_need = int(model_bytes * (1.0 / fraction))
+        try:
+            context_reserve = int(os.getenv("COXVBN_AUTO_CONTEXT_RESERVE_BYTES", str(1024**3)))
+        except ValueError as exc:
+            raise EngineUnavailable("COXVBN_AUTO_CONTEXT_RESERVE_BYTES must be an integer.") from exc
+        if context_reserve < 0:
+            raise EngineUnavailable("COXVBN_AUTO_CONTEXT_RESERVE_BYTES cannot be negative.")
+        # GGUF size is a rough weights proxy; reserve extra for KV cache and compute buffers.
+        estimated_need = int(model_bytes / fraction) + context_reserve
+        snapshot = probe_hardware() if self._gpu_memory_checker is None else None
         if free_bytes >= estimated_need:
+            source = snapshot.accelerator if snapshot else "injected probe"
             return DeviceConfig("gpu", -1), (
-                f"Detected {free_bytes} free GPU bytes; GGUF file is {model_bytes} bytes. "
-                "Selected full GPU offload using a conservative file-size estimate."
+                f"{source}: {free_bytes} free VRAM bytes; estimated model budget "
+                f"{estimated_need} bytes including context reserve. Selected full GPU offload."
             )
         minimum_hybrid = int(os.getenv("COXVBN_AUTO_MIN_GPU_MEMORY_GB", "2")) * 1024**3
         if free_bytes >= minimum_hybrid:
             layers = _positive_env("COXVBN_AUTO_HYBRID_GPU_LAYERS", 8)
+            source = snapshot.accelerator if snapshot else "injected probe"
             return DeviceConfig("hybrid", layers), (
-                f"GPU memory ({free_bytes} bytes) is below the full-offload estimate; "
-                f"selected hybrid placement requesting {layers} GPU layers."
+                f"{source}: {free_bytes} free VRAM bytes is below the full-offload "
+                f"estimate ({estimated_need} bytes); requesting {layers} GPU layers."
             )
         return DeviceConfig("cpu", 0), (
             f"Available GPU memory ({free_bytes} bytes) is below the hybrid threshold; using CPU."
