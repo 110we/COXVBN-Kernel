@@ -68,7 +68,10 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
             if not isinstance(name, str):
                 continue
             info_method = getattr(backend, "model_info", None)
-            info = info_method(name) if callable(info_method) else {}
+            try:
+                info = info_method(name) if callable(info_method) else {}
+            except EngineUnavailable:
+                info = {}
             path = (models.root / str(item.get("path", ""))).resolve()
             try:
                 path.relative_to(models.root)
