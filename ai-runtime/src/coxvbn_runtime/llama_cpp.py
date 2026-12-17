@@ -50,6 +50,7 @@ class LlamaCppEngine:
         self._state_lock = threading.RLock()
         self._active_uses: dict[str, int] = {}
         self._last_used: dict[str, float] = {}
+        self._inference_locks: dict[str, threading.Lock] = {}
 
     @property
     def runtime_info(self) -> dict:
@@ -198,6 +199,7 @@ class LlamaCppEngine:
             self._loaded_at.pop(victim, None)
             self._performance.pop(victim, None)
             self._last_used.pop(victim, None)
+            self._inference_locks.pop(victim, None)
 
     def _load(self, name: str, metadata: dict) -> Any:
         with self._state_lock:
@@ -235,6 +237,7 @@ class LlamaCppEngine:
                         f"Automatic placement and CPU fallback both failed for '{name}': {fallback_exc}"
                     ) from fallback_exc
             self._instances[name] = instance
+            self._inference_locks[name] = threading.Lock()
             self._loaded_at[name] = datetime.now(timezone.utc).isoformat()
             self._last_used[name] = time.monotonic()
             self._active_devices[name] = {
@@ -319,6 +322,7 @@ class LlamaCppEngine:
             self._loaded_at.pop(name, None)
             self._performance.pop(name, None)
             self._last_used.pop(name, None)
+            self._inference_locks.pop(name, None)
             import gc
             gc.collect()
             return True
@@ -356,11 +360,12 @@ class LlamaCppEngine:
         started = time.perf_counter()
         try:
             try:
-                output = model.create_chat_completion(
-                    messages=self._messages(request),
-                    temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
-                    max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
-                )
+                with self._inference_locks[request.model]:
+                    output = model.create_chat_completion(
+                        messages=self._messages(request),
+                        temperature=float(os.getenv("COXVBN_TEMPERATURE", "0.7")),
+                        max_tokens=int(os.getenv("COXVBN_MAX_TOKENS", "512")),
+                    )
                 response = output["choices"][0]["message"]["content"]
                 elapsed = max(time.perf_counter() - started, 1e-9)
                 usage = output.get("usage", {}) if isinstance(output, dict) else {}
@@ -398,15 +403,16 @@ class LlamaCppEngine:
             started = time.perf_counter()
             characters = 0
             try:
-                for chunk in upstream:
-                    choices = chunk.get("choices", [])
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta", {})
-                    content = delta.get("content")
-                    if isinstance(content, str) and content:
-                        characters += len(content)
-                        yield content
+                with self._inference_locks[request.model]:
+                    for chunk in upstream:
+                        choices = chunk.get("choices", [])
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta", {})
+                        content = delta.get("content")
+                        if isinstance(content, str) and content:
+                            characters += len(content)
+                            yield content
                 elapsed = max(time.perf_counter() - started, 1e-9)
                 self._performance[request.model] = {
                     "elapsed_seconds": round(elapsed, 4),
