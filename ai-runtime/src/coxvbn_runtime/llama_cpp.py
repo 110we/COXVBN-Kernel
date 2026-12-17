@@ -77,7 +77,7 @@ class LlamaCppEngine:
             from llama_cpp import Llama
         except ImportError as exc:
             raise EngineUnavailable(
-                "llama-cpp-python is not installed. Install the llama-cpp optional extra."
+                "llama-cpp-python is not installed in this environment. Reinstall the COXVBN AI Runtime package with its required dependencies."
             ) from exc
         self._llama_factory = Llama
         return Llama
@@ -248,6 +248,13 @@ class LlamaCppEngine:
             "name": name, "format": metadata.get("format", "gguf"),
             "file_name": path.name, "file_size_bytes": path.stat().st_size,
             "loaded": loaded, "loaded_at": self._loaded_at.get(name),
+            "compatibility": {
+                "backend": "llama.cpp",
+                "format_supported": path.suffix.lower() == ".gguf",
+                "file_present": path.is_file(),
+                "status": "loaded_verified" if loaded else "registered_not_load_tested",
+                "note": "A successful model load verifies runtime compatibility; registration alone does not."
+            },
             "runtime_parameters": runtime_parameters,
             "placement": self._active_devices.get(name),
             "gguf_metadata": self._json_safe_metadata(gguf_metadata),
