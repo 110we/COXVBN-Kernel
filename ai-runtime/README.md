@@ -16,6 +16,10 @@ An independent, Ollama-inspired AI model serving service. It is separate from th
 
 The optional `llama.cpp` adapter loads local GGUF files using `llama-cpp-python`. It validates that model paths remain inside the configured model directory, lazy-loads each registered model once, and exposes configurable context/GPU-layer/token settings.
 
+Both generation routes support streaming:
+- `POST /api/generate` with `stream: true` returns newline-delimited JSON events in an Ollama-shaped format.
+- `POST /v1/chat/completions` with `stream: true` returns OpenAI-style server-sent events, ending with `data: [DONE]`.
+
 Install:
 ```bash
 pip install -e ".[llama-cpp,dev]"
@@ -35,8 +39,8 @@ Create `models/registry.json`:
 ```
 Place the GGUF file inside `models/`, register it, then start:
 ```bash
-curl -X POST http://127.0.0.1:11434/api/models/register \\
-  -H 'Content-Type: application/json' \\
+curl -X POST http://127.0.0.1:11434/api/models/register \
+  -H 'Content-Type: application/json' \
   -d '{"name":"your-model","path":"your-model.gguf"}'
 ```
 
@@ -49,7 +53,7 @@ COXVBN_N_GPU_LAYERS=0 \
 uvicorn coxvbn_runtime.app:app --host 127.0.0.1 --port 11434
 ```
 
-For CPU-only use, keep `COXVBN_N_GPU_LAYERS=0`. GPU offload depends on how llama-cpp-python was built and on the host's hardware/drivers. The adapter currently provides non-streaming text chat only. The registry management API is local-file registration, not a downloader. Model downloads, streaming, multimodal inputs, GPU auto-detection and multi-model resource scheduling are not implemented yet.
+For CPU-only use, keep `COXVBN_N_GPU_LAYERS=0`. GPU offload depends on how llama-cpp-python was built and on the host's hardware/drivers. The registry management API is local-file registration, not a downloader. Model downloads, multimodal inputs, GPU auto-detection and multi-model resource scheduling are not implemented yet.
 
 ## Development
 
