@@ -115,3 +115,24 @@ def test_dashboard_metrics_count_completed_inference(tmp_path):
     assert metrics["completed_requests"] == 1
     assert metrics["active_requests"] == 0
     assert metrics["last_model"] == "test-model"
+
+
+def test_dashboard_gguf_metadata_endpoint(tmp_path, monkeypatch):
+    from coxvbn_runtime import metadata as metadata_module
+    root = tmp_path / "models"
+    root.mkdir()
+    (root / "tiny.gguf").write_bytes(b"fixture")
+    registry = ModelRegistry(root / "registry.json")
+    registry.manifest.write_text(
+        '{"models":[{"name":"tiny","format":"gguf","path":"tiny.gguf"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(metadata_module, "inspect_gguf", lambda path, include_tensors=False: {
+        "status": "inspected", "architecture": "llama", "parameter_count": 123,
+        "tensor_inventory_included": include_tensors,
+    })
+    c = TestClient(create_app(registry, FakeEngine()))
+    response = c.get("/api/dashboard/models/tiny/metadata?include_tensors=true")
+    assert response.status_code == 200
+    assert response.json()["architecture"] == "llama"
+    assert response.json()["tensor_inventory_included"] is True
