@@ -77,6 +77,12 @@ class LlamaCppEngine:
             "n_ctx": self.n_ctx,
             "loaded_models": len(self._instances),
             "max_loaded_models": self._max_loaded_models(),
+            "loaded_model_file_bytes": self._loaded_model_file_bytes(),
+            "model_memory_budget_bytes": self._model_memory_budget_bytes(),
+            "model_memory_budget_note": (
+                "Budget accounting uses GGUF file sizes as a conservative residency proxy, "
+                "not measured per-model RAM/VRAM allocation."
+            ),
         }
 
     def _factory(self) -> Callable[..., Any]:
@@ -186,14 +192,54 @@ class LlamaCppEngine:
             raise EngineUnavailable("COXVBN_MAX_LOADED_MODELS must be at least 1.")
         return value
 
+    def _model_file_bytes(self, name: str) -> int:
+        metadata = self.registry.get(name)
+        if metadata is None:
+            raise EngineUnavailable(f"Model is not registered: {name}")
+        try:
+            return self._model_path(metadata).stat().st_size
+        except OSError as exc:
+            raise EngineUnavailable(f"Cannot inspect model size for '{name}': {exc}") from exc
+
+    def _loaded_model_file_bytes(self) -> int:
+        return sum(self._model_file_bytes(name) for name in self._instances)
+
+    @staticmethod
+    def _model_memory_budget_bytes() -> int | None:
+        raw = os.getenv("COXVBN_MODEL_MEMORY_BUDGET_BYTES")
+        if raw is None or not raw.strip():
+            return None
+        try:
+            value = int(raw)
+        except ValueError as exc:
+            raise EngineUnavailable("COXVBN_MODEL_MEMORY_BUDGET_BYTES must be an integer.") from exc
+        if value <= 0:
+            raise EngineUnavailable("COXVBN_MODEL_MEMORY_BUDGET_BYTES must be greater than zero.")
+        return value
+
     def _ensure_capacity(self, incoming_name: str) -> None:
         limit = self._max_loaded_models()
-        while incoming_name not in self._instances and len(self._instances) >= limit:
+        budget = self._model_memory_budget_bytes()
+        incoming_bytes = self._model_file_bytes(incoming_name)
+        if budget is not None and incoming_bytes > budget:
+            raise EngineUnavailable(
+                f"Model '{incoming_name}' GGUF file size ({incoming_bytes} bytes) exceeds "
+                f"COXVBN_MODEL_MEMORY_BUDGET_BYTES ({budget} bytes)."
+            )
+        while incoming_name not in self._instances:
+            count_full = len(self._instances) >= limit
+            bytes_full = budget is not None and (
+                self._loaded_model_file_bytes() + incoming_bytes > budget
+            )
+            if not count_full and not bytes_full:
+                break
             candidates = [name for name in self._instances if self._active_uses.get(name, 0) == 0]
             if not candidates:
+                reason = "memory budget" if bytes_full else "loaded-model limit"
                 raise EngineUnavailable(
-                    "Loaded-model limit reached and every loaded model is serving requests. "
-                    "Increase COXVBN_MAX_LOADED_MODELS or retry after requests finish."
+                    f"{reason.capitalize()} reached and every loaded model is serving requests. "
+                    "Increase COXVBN_MODEL_MEMORY_BUDGET_BYTES/COXVBN_MAX_LOADED_MODELS "
+                    "or retry after requests finish."
                 )
             victim = min(candidates, key=lambda name: self._last_used.get(name, 0.0))
             self._instances.pop(victim, None)
