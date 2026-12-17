@@ -72,6 +72,8 @@ class LlamaCppEngine:
                 if self.device_config.mode == "auto" else "Explicit device mode."
             ),
             "n_ctx": self.n_ctx,
+            "loaded_models": len(self._instances),
+            "max_loaded_models": self._max_loaded_models(),
         }
 
     def _factory(self) -> Callable[..., Any]:
@@ -284,6 +286,8 @@ class LlamaCppEngine:
             "name": name, "format": metadata.get("format", "gguf"),
             "file_name": path.name, "file_size_bytes": path.stat().st_size,
             "loaded": loaded, "loaded_at": self._loaded_at.get(name),
+            "active_requests": self._active_uses.get(name, 0),
+            "last_used_monotonic": self._last_used.get(name),
             "compatibility": {
                 "backend": "llama.cpp",
                 "format_supported": path.suffix.lower() == ".gguf",
