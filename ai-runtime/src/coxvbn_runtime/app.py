@@ -25,6 +25,11 @@ class ChatBody(BaseModel):
     stream: bool = False
 
 
+class RegisterModelBody(BaseModel):
+    name: str
+    path: str
+
+
 def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | None = None) -> FastAPI:
     app = FastAPI(title="COXVBN AI Runtime", version=__version__)
     models = registry or ModelRegistry()
@@ -41,6 +46,24 @@ def create_app(registry: ModelRegistry | None = None, engine: InferenceEngine | 
     @app.get("/api/tags")
     def tags():
         return {"models": models.list_models()}
+
+    @app.post("/api/models/register")
+    def register_model(body: RegisterModelBody):
+        try:
+            item = models.register_local_gguf(body.name, body.path)
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "registered", "model": item}
+
+    @app.delete("/api/models/{name}")
+    def unregister_model(name: str):
+        if not models.unregister(name):
+            raise HTTPException(status_code=404, detail=f"Model not registered: {name}")
+        return {"status": "unregistered", "name": name, "model_file_deleted": False}
 
     @app.get("/v1/models")
     def openai_models():
