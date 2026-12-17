@@ -22,8 +22,7 @@ python3 -m venv "${VENV_DIR}"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   cat > "${ENV_FILE}" <<'EOF'
-# Set llama_cpp after installing a compatible llama-cpp-python build.
-COXVBN_ENGINE=none
+COXVBN_ENGINE=llama_cpp
 COXVBN_DEVICE_MODE=auto
 COXVBN_N_CTX=4096
 COXVBN_MAX_TOKENS=512
@@ -44,5 +43,6 @@ echo "COXVBN AI Runtime user service installed and started."
 echo "Status: systemctl --user status coxvbn-ai-runtime"
 echo "Logs:   journalctl --user -u coxvbn-ai-runtime -f"
 echo "Config: ${ENV_FILE}"
-echo "The service binds to 127.0.0.1:11434; no web control panel is installed."
+echo "Control panel: http://127.0.0.1:11434/dashboard"
+echo "The service binds to 127.0.0.1:11434; the panel is served by this service."
 echo "To start it at boot without an interactive login, enable systemd lingering for this user."
