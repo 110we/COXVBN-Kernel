@@ -66,7 +66,8 @@ def _amd_free_vram() -> int | None:
         r"VRAM Total Used Memory \(B\):\s*(\d+)", output, re.IGNORECASE
     )]
     if totals and used and len(totals) == len(used):
-        return max(total - current for total, current in zip(totals, used) if total >= current)
+        free_values = [total - current for total, current in zip(totals, used) if total >= current]
+        return max(free_values) if free_values else None
     # Some ROCm releases expose a direct free-memory counter.
     values = [int(value) for value in re.findall(
         r"VRAM[^\n]*free[^\n]*?(\d+)\s*(?:bytes?|b)?\s*$",
